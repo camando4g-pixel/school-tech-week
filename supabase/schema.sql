@@ -50,6 +50,11 @@ create policy "foundit insert" on public.foundit_items for insert with check (tr
 drop policy if exists "foundit update" on public.foundit_items;
 create policy "foundit update" on public.foundit_items for update using (true);
 
+-- API roles need explicit grants on tables created in the SQL editor
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on public.foundit_items to anon, authenticated, service_role;
+grant execute on function public.match_foundit(vector, integer) to anon, authenticated, service_role;
+
 -- Public photo bucket
 insert into storage.buckets (id, name, public)
 values ('foundit', 'foundit', true)

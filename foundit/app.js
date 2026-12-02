@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
+import { pipeline, env, RawImage } from "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -32,28 +32,13 @@ function getExtractor() {
   return extractorPromise;
 }
 
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
 async function embedFile(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await loadImage(url);
-    const extractor = await getExtractor();
-    const output = await extractor(img);
-    const vec = Array.from(output.data);
-    const norm = Math.sqrt(vec.reduce((s, x) => s + x * x, 0)) || 1;
-    return vec.map((x) => x / norm);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const image = await RawImage.fromBlob(file);
+  const extractor = await getExtractor();
+  const output = await extractor(image);
+  const vec = Array.from(output.data);
+  const norm = Math.sqrt(vec.reduce((s, x) => s + x * x, 0)) || 1;
+  return vec.map((x) => x / norm);
 }
 
 /* ---------- Supabase ---------- */
