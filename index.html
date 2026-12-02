@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>School Tech Week</title>
+<link rel="stylesheet" href="./shared/app.css">
+<style>
+  .hero { padding: 3rem 1.25rem 1rem; max-width: 1000px; margin: 0 auto; }
+  .hero h1 { font-size: 2.2rem; margin: 0 0 .4rem; }
+  .hero p { color: var(--muted); margin: 0; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; padding: 1.25rem; max-width: 1000px; margin: 0 auto; }
+  a.app { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  a.app:hover { border-color: var(--accent2); transform: translateY(-2px); }
+  a.app h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
+  a.app p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.45; }
+  .tag { display: inline-block; font-size: .7rem; color: var(--accent); border: 1px solid rgba(63,185,80,.4); border-radius: 999px; padding: .1rem .5rem; margin-bottom: .6rem; }
+</style>
+</head>
+<body>
+<div class="hero">
+  <h1>School Tech Week</h1>
+  <p>Three demos. One repo. Pick one.</p>
+</div>
+<div class="apps">
+  <a class="app" href="./foundit/">
+    <span class="tag">Supabase + CLIP</span>
+    <h2>FoundIt</h2>
+    <p>Photo-search the school lost &amp; found. Snap what you lost, get ranked matches from everything handed in.</p>
+  </a>
+  <a class="app" href="./mistakedeck/">
+    <span class="tag">Spaced repetition</span>
+    <h2>MistakeDeck</h2>
+    <p>Your wrong answers, resurfaced right before you'd forget them. Local-first, no account.</p>
+  </a>
+  <a class="app" href="./focustrace/">
+    <span class="tag">MediaPipe</span>
+    <h2>FocusTrace</h2>
+    <p>See where your focus actually died. Webcam-only, nothing uploaded, nothing recorded.</p>
+  </a>
+</div>
+</body>
+</html>

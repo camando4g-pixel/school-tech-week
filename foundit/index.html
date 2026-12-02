@@ -4,18 +4,49 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FoundIt</title>
-<style>
-  body { margin:0; font-family:system-ui,sans-serif; background:#0e1116; color:#e6edf3;
-         display:grid; place-items:center; min-height:100vh; }
-  main { text-align:center; padding:2rem; }
-  h1 { font-size:3rem; margin:0 0 .5rem; }
-  p { color:#8b949e; }
-</style>
+<link rel="stylesheet" href="../shared/app.css">
 </head>
 <body>
-<main>
+<header>
+  <a class="back" href="../index.html">←</a>
   <h1>FoundIt</h1>
-  <p>Photo-search the school lost &amp; found. Build starts here.</p>
+  <span id="status"></span>
+</header>
+
+<nav class="tabs">
+  <button data-tab="search" class="active">Search</button>
+  <button data-tab="add">Add found item</button>
+  <button data-tab="browse">Browse</button>
+</nav>
+
+<main>
+  <section data-pane="search" class="active">
+    <label class="drop" id="search-drop">
+      <input type="file" id="search-file" accept="image/*" capture="environment">
+      <span>📷 Snap or upload the thing you lost</span>
+      <span class="muted">Runs on this device. No photo leaves the browser except to your database.</span>
+    </label>
+    <div id="results" class="grid"></div>
+  </section>
+
+  <section data-pane="add">
+    <form id="add-form">
+      <label class="drop" id="add-drop">
+        <input type="file" id="add-file" accept="image/*" capture="environment" required>
+        <span>📷 Photo of the item you found</span>
+      </label>
+      <input type="text" id="add-note" placeholder="What is it? (blue Hydro Flask, sticker on lid)">
+      <input type="text" id="add-loc" placeholder="Where found? (gym, room 12, bus)">
+      <button class="primary" type="submit">Upload to lost &amp; found</button>
+    </form>
+  </section>
+
+  <section data-pane="browse">
+    <div id="gallery" class="grid"></div>
+  </section>
 </main>
+
+<script src="./config.js"></script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>
