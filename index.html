@@ -3,41 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e0e10">
 <title>School Tech Week</title>
 <link rel="stylesheet" href="./shared/app.css">
 <style>
-  .hero { padding: 3rem 1.25rem 1rem; max-width: 1000px; margin: 0 auto; }
-  .hero h1 { font-size: 2.2rem; margin: 0 0 .4rem; }
-  .hero p { color: var(--muted); margin: 0; }
-  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; padding: 1.25rem; max-width: 1000px; margin: 0 auto; }
-  a.app { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
-  a.app:hover { border-color: var(--accent2); transform: translateY(-2px); }
-  a.app h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
-  a.app p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.45; }
-  .tag { display: inline-block; font-size: .7rem; color: var(--accent); border: 1px solid rgba(63,185,80,.4); border-radius: 999px; padding: .1rem .5rem; margin-bottom: .6rem; }
+  body { background: #0e0e10; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: clamp(20px, 4vw, 40px); }
+  .hero { padding: 6vh 0 4vh; }
+  .kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: .7rem; letter-spacing: .16em; text-transform: uppercase;
+    color: #8b8c93; margin-bottom: 18px;
+  }
+  .kicker i { width: 9px; height: 9px; border-radius: 3px; background: #d4ff3f; display: block; }
+  .hero h1 {
+    font-size: clamp(2.4rem, 8vw, 4.2rem);
+    line-height: .98; letter-spacing: -.05em; margin: 0 0 14px; font-weight: 800;
+  }
+  .hero h1 em { font-style: normal; color: #d4ff3f; }
+  .hero p { color: #8b8c93; margin: 0; max-width: 46ch; line-height: 1.5; font-size: 1rem; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; padding: 0 0 40px; }
+  a.app {
+    display: flex; flex-direction: column; gap: 8px;
+    background: #191a1d; border: 1px solid #2a2b30; border-radius: 18px;
+    padding: 22px; text-decoration: none; color: #f4f4ef;
+    transition: border-color .15s, transform .15s;
+  }
+  a.app:hover { border-color: #d4ff3f; transform: translateY(-3px); }
+  a.app h2 { margin: 6px 0 0; font-size: 1.25rem; letter-spacing: -.02em; }
+  a.app p { margin: 0; color: #8b8c93; font-size: .9rem; line-height: 1.5; }
+  a.app .go { margin-top: auto; padding-top: 14px; color: #d4ff3f; font-size: .82rem; font-weight: 700; }
+  .tag {
+    align-self: flex-start; font-size: .64rem; font-weight: 700;
+    letter-spacing: .1em; text-transform: uppercase; color: #d4ff3f;
+    border: 1px solid rgba(212,255,63,.35); border-radius: 999px; padding: 4px 9px;
+  }
+  footer { color: #6f7078; font-size: .78rem; padding: 0 0 40px; }
+  footer a { color: #8b8c93; }
 </style>
 </head>
 <body>
-<div class="hero">
-  <h1>School Tech Week</h1>
-  <p>Three demos. One repo. Pick one.</p>
-</div>
-<div class="apps">
-  <a class="app" href="./foundit/">
-    <span class="tag">Supabase + CLIP</span>
-    <h2>FoundIt</h2>
-    <p>Photo-search the school lost &amp; found. Snap what you lost, get ranked matches from everything handed in.</p>
-  </a>
-  <a class="app" href="./mistakedeck/">
-    <span class="tag">Spaced repetition</span>
-    <h2>MistakeDeck</h2>
-    <p>Your wrong answers, resurfaced right before you'd forget them. Local-first, no account.</p>
-  </a>
-  <a class="app" href="./focustrace/">
-    <span class="tag">MediaPipe</span>
-    <h2>FocusTrace</h2>
-    <p>See where your focus actually died. Webcam-only, nothing uploaded, nothing recorded.</p>
-  </a>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker"><i></i>School Tech Week · live demos</div>
+    <h1>Three tools.<br>Zero <em>sign-ups.</em></h1>
+    <p>Everything runs in the browser. No paid APIs, no accounts, no installs. Pick one and try it.</p>
+  </div>
+  <div class="apps">
+    <a class="app" href="./foundit/">
+      <span class="tag">Flagship · Supabase</span>
+      <h2>FoundIt</h2>
+      <p>Snap what you lost and it searches the whole school lost &amp; found by how the item looks. Auto-names 149 object types and hands you a claim code.</p>
+      <span class="go">Open FoundIt →</span>
+    </a>
+    <a class="app" href="./mistakedeck/">
+      <span class="tag">Spaced repetition</span>
+      <h2>MistakeDeck</h2>
+      <p>Your wrong answers, resurfaced right before you'd forget them. SM-2 scheduling, saved on your own device.</p>
+      <span class="go">Open MistakeDeck →</span>
+    </a>
+    <a class="app" href="./focustrace/">
+      <span class="tag">MediaPipe · on-device</span>
+      <h2>FocusTrace</h2>
+      <p>See where your focus actually died. Webcam-only, processed locally, nothing uploaded or recorded.</p>
+      <span class="go">Open FocusTrace →</span>
+    </a>
+  </div>
+  <footer>Built for school tech week · <a href="https://github.com/camando4g-pixel/school-tech-week">source on GitHub</a></footer>
 </div>
 </body>
 </html>

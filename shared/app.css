@@ -1,12 +1,12 @@
 :root {
-  --bg: #0b0f14;
-  --panel: #111823;
-  --line: #1f2a37;
-  --text: #e6edf3;
-  --muted: #8b98a5;
-  --accent: #3fb950;
-  --accent2: #58a6ff;
-  --danger: #f85149;
+  --bg: #0e0e10;
+  --panel: #191a1d;
+  --line: #2a2b30;
+  --text: #f4f4ef;
+  --muted: #8b8c93;
+  --accent: #d4ff3f;
+  --accent2: #d4ff3f;
+  --danger: #ff7a7a;
   --radius: 14px;
 }
 
@@ -28,7 +28,7 @@ header {
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
-  background: rgba(11, 15, 20, .92);
+  background: rgba(14, 14, 16, .92);
   backdrop-filter: blur(8px);
   z-index: 10;
 }
@@ -76,7 +76,7 @@ main { padding: 1.25rem; max-width: 1000px; margin: 0 auto; }
   text-align: center;
 }
 
-.drop:hover { border-color: var(--accent2); background: rgba(88, 166, 255, .04); }
+.drop:hover { border-color: var(--accent2); background: rgba(212, 255, 63, .05); }
 .drop input { display: none; }
 .drop.busy { opacity: .6; pointer-events: none; }
 
@@ -95,7 +95,7 @@ textarea { resize: vertical; min-height: 90px; }
 
 button.primary, .claim {
   background: var(--accent);
-  color: #04130a;
+  color: #0b0d05;
   border: 0;
   border-radius: 10px;
   padding: .65rem 1rem;
@@ -132,7 +132,7 @@ button:disabled { opacity: .5; cursor: default; }
 
 .score {
   align-self: flex-start;
-  background: rgba(63, 185, 80, .15);
+  background: rgba(212, 255, 63, .15);
   color: var(--accent);
   border-radius: 999px;
   padding: .15rem .5rem;

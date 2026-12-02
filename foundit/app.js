@@ -1,56 +1,257 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { pipeline, env, RawImage } from "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
+import {
+  AutoProcessor,
+  CLIPVisionModelWithProjection,
+  RawImage,
+  env,
+} from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+import { getProfile } from "./device.js";
 
-env.allowLocalModels = false;
+/* ------------------------------------------------------------------ *
+ * setup
+ * ------------------------------------------------------------------ */
+
+const profile = getProfile();
+const MODEL_ID = "Xenova/mobileclip_s0";
+
+env.allowRemoteModels = false;
+env.allowLocalModels = true;
+env.localModelPath = new URL("./models/", import.meta.url).href;
 env.useBrowserCache = true;
+env.backends.onnx.wasm.wasmPaths = new URL("./ort/", import.meta.url).href;
+env.backends.onnx.wasm.numThreads =
+  self.crossOriginIsolated && profile.tier !== "low"
+    ? Math.max(1, Math.min(4, Math.floor((profile.cores || 4) / 2)))
+    : 1;
 
-const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.FOUNDIT_CONFIG;
-const configured = SUPABASE_URL && !SUPABASE_URL.includes("YOURPROJECT");
+const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.FOUNDIT_CONFIG || {};
+const configured = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
-const $ = (s) => document.querySelector(s);
-const setStatus = (t) => { $("#status").textContent = t; };
+const el = (id) => document.getElementById(id);
+const setText = (id, text, isError = false) => {
+  const node = el(id);
+  if (!node) return;
+  node.textContent = text;
+  node.classList.toggle("err", isError);
+};
 
-if (!configured) {
-  setStatus("⚠ Add your Supabase URL + anon key in foundit/config.js");
+/* ------------------------------------------------------------------ *
+ * model
+ * ------------------------------------------------------------------ */
+
+let modelPromise = null;
+let labelsPromise = null;
+let modelReady = false;
+
+function setProgress(pct, label) {
+  const bar = el("modelbar");
+  bar.hidden = false;
+  el("modelbarFill").style.width = `${Math.max(2, Math.min(100, pct))}%`;
+  if (label) el("tier").textContent = label;
 }
 
-/* ---------- CLIP embeddings ---------- */
+function finishProgress() {
+  el("modelbarFill").style.width = "100%";
+  setTimeout(() => {
+    el("modelbar").hidden = true;
+    el("modelbarFill").style.width = "0%";
+    el("tier").textContent = `auto · ${profile.tier}`;
+  }, 420);
+}
 
-let extractorPromise = null;
+async function loadModel() {
+  if (modelPromise) return modelPromise;
 
-function getExtractor() {
-  if (!extractorPromise) {
-    extractorPromise = pipeline("image-feature-extraction", "Xenova/clip-vit-base-patch32", {
+  modelPromise = (async () => {
+    const started = performance.now();
+    setProgress(3, "loading ai…");
+
+    const processor = await AutoProcessor.from_pretrained(MODEL_ID);
+
+    const model = await CLIPVisionModelWithProjection.from_pretrained(MODEL_ID, {
+      dtype: "fp16",
+      device: "wasm",
       progress_callback: (p) => {
-        if (p.status === "progress" && p.progress) {
-          setStatus(`Downloading model… ${Math.round(p.progress)}%`);
+        if (p.status === "progress" && p.total) {
+          const pct = (p.loaded / p.total) * 100;
+          const mb = (p.loaded / 1e6).toFixed(1);
+          const total = (p.total / 1e6).toFixed(1);
+          setProgress(pct, `ai ${mb}/${total} mb`);
         }
-      }
+      },
     });
+
+    modelReady = true;
+    finishProgress();
+    if (profile.tier !== "low") {
+      console.info(`FoundIt: model ready in ${Math.round(performance.now() - started)}ms`);
+    }
+    return { processor, model };
+  })().catch((err) => {
+    modelPromise = null;
+    el("modelbar").hidden = true;
+    el("tier").textContent = `auto · ${profile.tier}`;
+    throw err;
+  });
+
+  return modelPromise;
+}
+
+async function loadLabels() {
+  if (!labelsPromise) {
+    labelsPromise = fetch("./labels.json")
+      .then((r) => {
+        if (!r.ok) throw new Error("labels.json missing");
+        return r.json();
+      })
+      .then((data) => data.labels || []);
   }
-  return extractorPromise;
+  return labelsPromise;
 }
 
-async function embedFile(file) {
-  const image = await RawImage.fromBlob(file);
-  const extractor = await getExtractor();
-  const output = await extractor(image);
-  const vec = Array.from(output.data);
-  const norm = Math.sqrt(vec.reduce((s, x) => s + x * x, 0)) || 1;
-  return vec.map((x) => x / norm);
+async function embed(blob) {
+  const { processor, model } = await loadModel();
+  const image = await RawImage.fromBlob(blob);
+  const inputs = await processor(image);
+  const output = await model(inputs);
+  const vec = Array.from(output.image_embeds.data);
+  let sum = 0;
+  for (const v of vec) sum += v * v;
+  const norm = Math.sqrt(sum) || 1;
+  return vec.map((v) => v / norm);
 }
 
-/* ---------- Supabase ---------- */
+function classify(vec, labels) {
+  const scored = labels.map((entry) => {
+    let dot = 0;
+    const e = entry.embedding;
+    for (let i = 0; i < e.length; i++) dot += e[i] * vec[i];
+    return { label: entry.label, category: entry.category, score: dot };
+  });
 
-async function addItem(file, note, location) {
-  const embedding = await embedFile(file);
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
-  const path = `${crypto.randomUUID()}.${ext}`;
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.slice(0, 3);
 
+  // softmax over the leading candidates so the % is readable
+  const temp = 0.05;
+  const exps = top.map((t) => Math.exp(t.score / temp));
+  const total = exps.reduce((a, b) => a + b, 0) || 1;
+
+  return top.map((t, i) => ({
+    label: t.label,
+    category: t.category,
+    confidence: exps[i] / total,
+  }));
+}
+
+/* ------------------------------------------------------------------ *
+ * image prep
+ * ------------------------------------------------------------------ */
+
+const COLOR_NAMES = [
+  [0, "red"], [18, "orange"], [42, "yellow"], [70, "green"],
+  [160, "teal"], [200, "blue"], [250, "purple"], [290, "pink"], [330, "red"],
+];
+
+function colorName(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const light = (max + min) / 2 / 255;
+  const sat = max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255) || 1);
+
+  if (sat < 0.14) {
+    if (light > 0.86) return "white";
+    if (light < 0.16) return "black";
+    return "grey";
+  }
+
+  let hue;
+  const d = max - min;
+  if (max === r) hue = ((g - b) / d) % 6;
+  else if (max === g) hue = (b - r) / d + 2;
+  else hue = (r - g) / d + 4;
+  hue = (hue * 60 + 360) % 360;
+
+  for (let i = COLOR_NAMES.length - 1; i >= 0; i--) {
+    if (hue >= COLOR_NAMES[i][0]) return COLOR_NAMES[i][1];
+  }
+  return "red";
+}
+
+async function prepare(file) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    // HEIC / odd formats: fall back to whatever the browser can decode
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("That image format isn't supported here."));
+      i.src = url;
+    });
+    bitmap = img;
+    URL.revokeObjectURL(url);
+  }
+
+  const w = bitmap.width || 0;
+  const h = bitmap.height || 0;
+  const max = profile.tier === "low" ? 1024 : 1400;
+  const scale = Math.min(1, max / Math.max(w, h));
+  const cw = Math.max(1, Math.round(w * scale));
+  const ch = Math.max(1, Math.round(h * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0, cw, ch);
+  if (bitmap.close) bitmap.close();
+
+  let color = null;
+  try {
+    // sample the middle of the frame and ignore bright/dark background pixels
+    const x0 = Math.floor(cw * 0.15);
+    const y0 = Math.floor(ch * 0.15);
+    const x1 = Math.ceil(cw * 0.85);
+    const y1 = Math.ceil(ch * 0.85);
+    const { data } = ctx.getImageData(x0, y0, x1 - x0, y1 - y0);
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const pr = data[i], pg = data[i + 1], pb = data[i + 2];
+      const max = Math.max(pr, pg, pb);
+      const min = Math.min(pr, pg, pb);
+      const light = (max + min) / 510;
+      if (light > 0.9 || light < 0.08) continue;
+      r += pr; g += pg; b += pb; n++;
+    }
+    if (n > 20) color = colorName(r / n, g / n, b / n);
+  } catch { /* tainted canvas, ignore */ }
+
+  const blob = await new Promise((resolve) =>
+    canvas.toBlob((out) => resolve(out || file), "image/jpeg", 0.86)
+  );
+
+  return { blob, color, url: URL.createObjectURL(blob) };
+}
+
+/* ------------------------------------------------------------------ *
+ * data
+ * ------------------------------------------------------------------ */
+
+function makeClaimCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+async function saveItem({ blob, embedding, label, category, confidence, color, note, location }) {
+  const path = `${crypto.randomUUID()}.jpg`;
   const { error: upErr } = await sb.storage
     .from("foundit")
-    .upload(path, file, { contentType: file.type || "image/jpeg" });
+    .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
   if (upErr) throw upErr;
 
   const { data: pub } = sb.storage.from("foundit").getPublicUrl(path);
@@ -59,17 +260,21 @@ async function addItem(file, note, location) {
     photo_url: pub.publicUrl,
     embedding: JSON.stringify(embedding),
     note: note || null,
-    location: location || null
+    location: location || null,
+    label: label || null,
+    category: category || null,
+    color: color || null,
+    label_confidence: confidence ?? null,
+    claim_code: makeClaimCode(),
   });
   if (error) throw error;
   return pub.publicUrl;
 }
 
-async function search(file, count = 6) {
-  const embedding = await embedFile(file);
+async function searchItems(embedding) {
   const { data, error } = await sb.rpc("match_foundit", {
     query_embedding: JSON.stringify(embedding),
-    match_count: count
+    match_count: 8,
   });
   if (error) throw error;
   return data || [];
@@ -78,118 +283,524 @@ async function search(file, count = 6) {
 async function loadGallery() {
   const { data, error } = await sb
     .from("foundit_items")
-    .select("id, photo_url, note, location, found_on, status")
+    .select("id, photo_url, note, location, found_on, status, label, category, color, created_at")
     .order("created_at", { ascending: false })
-    .limit(60);
+    .limit(150);
   if (error) throw error;
   return data || [];
 }
 
-async function claim(id) {
+async function claimItem(id) {
   const { error } = await sb.from("foundit_items").update({ status: "claimed" }).eq("id", id);
   if (error) throw error;
+  const { data } = await sb.from("foundit_items").select("claim_code").eq("id", id).maybeSingle();
+  return data?.claim_code || null;
 }
 
-/* ---------- UI ---------- */
+/* ------------------------------------------------------------------ *
+ * ui helpers
+ * ------------------------------------------------------------------ */
 
-function card(item, score) {
-  const el = document.createElement("article");
-  el.className = "card";
-  el.innerHTML = `
-    <img src="${item.photo_url}" alt="" loading="lazy">
-    <div class="card-body">
-      ${score != null ? `<span class="score">${Math.round(score * 100)}% match</span>` : ""}
-      <strong>${item.note || "Unlabelled item"}</strong>
-      <span class="muted">${item.location || "Unknown location"}${item.found_on ? " · " + item.found_on : ""}</span>
-      ${item.status === "claimed" ? '<span class="badge">Claimed</span>' : ""}
-    </div>`;
-  return el;
+let toastTimer = null;
+function toast(message) {
+  const node = el("toast");
+  node.textContent = message;
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (node.hidden = true), 4200);
 }
 
-function renderResults(items) {
-  const box = $("#results");
-  box.innerHTML = "";
-  if (!items.length) {
-    box.innerHTML = '<p class="empty">No matches yet. Add some found items first.</p>';
-    return;
+function timeAgo(value) {
+  if (!value) return "";
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) return "";
+  const days = Math.floor((Date.now() - then) / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  if (days < 35) return `${Math.floor(days / 7)} wk ago`;
+  return `${Math.floor(days / 30)} mo ago`;
+}
+
+function makeCard(item, { score = null, onClaim = null } = {}) {
+  const card = document.createElement("article");
+  card.className = "card";
+
+  const img = document.createElement("img");
+  img.src = item.photo_url;
+  img.alt = item.label || "Found item";
+  img.loading = "lazy";
+  img.decoding = "async";
+  card.appendChild(img);
+
+  const body = document.createElement("div");
+  body.className = "body";
+
+  if (score != null) {
+    const pct = document.createElement("span");
+    pct.className = "pct";
+    pct.textContent = `${Math.round(score * 100)}% match`;
+    body.appendChild(pct);
   }
-  for (const it of items) {
-    const el = card(it, it.similarity);
+
+  const title = document.createElement("span");
+  title.className = "label";
+  title.textContent = item.label || item.note || "Found item";
+  body.appendChild(title);
+
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = [item.location, item.color, timeAgo(item.created_at)].filter(Boolean).join(" · ");
+  body.appendChild(meta);
+
+  if (item.note && item.note !== item.label) {
+    const note = document.createElement("span");
+    note.className = "meta";
+    note.textContent = item.note;
+    body.appendChild(note);
+  }
+
+  if (item.status === "claimed") {
+    const badge = document.createElement("span");
+    badge.className = "claimed";
+    badge.textContent = "Claimed";
+    body.appendChild(badge);
+  } else if (onClaim) {
     const btn = document.createElement("button");
+    btn.type = "button";
     btn.className = "claim";
     btn.textContent = "That's mine";
-    btn.onclick = async () => {
+    btn.addEventListener("click", async () => {
       btn.disabled = true;
+      btn.textContent = "Claiming…";
       try {
-        await claim(it.id);
+        const code = await onClaim(item);
         btn.textContent = "Claimed ✓";
-        setStatus("Claimed — take the code to the office");
+        if (code) toast(`Claim code ${code} — show it at the office`);
+        else toast("Claimed — ask at the office");
       } catch (err) {
         btn.disabled = false;
-        setStatus("Error: " + err.message);
+        btn.textContent = "That's mine";
+        toast(`Couldn't claim: ${err.message}`);
       }
-    };
-    el.querySelector(".card-body").appendChild(btn);
-    box.appendChild(el);
+    });
+    body.appendChild(btn);
+  }
+
+  card.appendChild(body);
+  return card;
+}
+
+/* ------------------------------------------------------------------ *
+ * webcam
+ * ------------------------------------------------------------------ */
+
+let stream = null;
+let camTarget = "add";
+
+function camSupported() {
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+}
+
+async function openCam(target) {
+  if (!camSupported()) {
+    toast("Camera needs HTTPS — use the photo picker instead.");
+    return;
+  }
+  camTarget = target;
+  el("camModal").hidden = false;
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 960 },
+      },
+    });
+    const video = el("cam");
+    video.srcObject = stream;
+    await video.play();
+  } catch (err) {
+    closeCam();
+    if (err.name === "NotAllowedError") toast("Camera blocked — allow it in your browser settings.");
+    else if (err.name === "NotFoundError") toast("No camera found — use the photo picker.");
+    else toast(`Camera error: ${err.message}`);
   }
 }
 
-async function refreshGallery() {
-  const box = $("#gallery");
-  box.innerHTML = '<p class="empty">Loading…</p>';
+function closeCam() {
+  if (stream) {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+  el("cam").srcObject = null;
+  el("camModal").hidden = true;
+}
+
+async function capturePhoto() {
+  const video = el("cam");
+  if (!video.videoWidth) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+  const target = camTarget;
+  closeCam();
+  if (!blob) return;
+  const file = new File([blob], "camera.jpg", { type: "image/jpeg" });
+  if (target === "search") handleSearchFile(file);
+  else handleAddFile(file);
+}
+
+/* ------------------------------------------------------------------ *
+ * add flow
+ * ------------------------------------------------------------------ */
+
+let pending = null;
+
+function renderChips(top) {
+  const box = el("labelChips");
+  box.innerHTML = "";
+
+  top.forEach((item, index) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip" + (index === 0 ? " on" : "");
+    chip.textContent = `${item.label} · ${Math.round(item.confidence * 100)}%`;
+    chip.addEventListener("click", () => {
+      box.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
+      chip.classList.add("on");
+      el("customLabel").hidden = true;
+      if (pending) {
+        pending.label = item.label;
+        pending.category = item.category;
+        pending.confidence = item.confidence;
+      }
+    });
+    box.appendChild(chip);
+  });
+
+  const other = document.createElement("button");
+  other.type = "button";
+  other.className = "chip";
+  other.textContent = "Other…";
+  other.addEventListener("click", () => {
+    box.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
+    other.classList.add("on");
+    const input = el("customLabel");
+    input.hidden = false;
+    input.focus();
+    if (pending) {
+      pending.category = "other";
+      pending.confidence = null;
+    }
+  });
+  box.appendChild(other);
+}
+
+async function handleAddFile(file) {
+  if (!file) return;
+  if (!sb) return setText("addStatus", "Supabase isn't configured.", true);
+
+  el("previewWrap").hidden = false;
+  el("save").disabled = true;
+  el("customLabel").hidden = true;
+  el("customLabel").value = "";
+  el("labelChips").innerHTML = "";
+  el("preview").src = URL.createObjectURL(file);
+  setText("addStatus", "Preparing photo…");
+
   try {
-    const items = await loadGallery();
+    const prepared = await prepare(file);
+    el("preview").src = prepared.url;
+
+    setText("addStatus", modelReady ? "Identifying item…" : "Loading AI model (first time only)…");
+    const embedding = await embed(prepared.blob);
+
+    setText("addStatus", "Identifying item…");
+    const labels = await loadLabels();
+    const top = classify(embedding, labels);
+
+    pending = {
+      ...prepared,
+      embedding,
+      label: top[0]?.label || null,
+      category: top[0]?.category || null,
+      confidence: top[0]?.confidence ?? null,
+    };
+
+    renderChips(top);
+    setText("addStatus", "Looks right? Tap a label to change it.");
+    el("save").disabled = false;
+  } catch (err) {
+    console.error(err);
+    setText("addStatus", `Error: ${err.message}`, true);
+    el("save").disabled = true;
+  }
+}
+
+async function submitItem() {
+  if (!pending) return;
+  const btn = el("save");
+  btn.disabled = true;
+  btn.textContent = "Saving…";
+  setText("addStatus", "Uploading…");
+
+  const custom = el("customLabel").value.trim();
+  const label = custom || pending.label;
+  const category = custom ? "other" : pending.category;
+
+  try {
+    await saveItem({
+      blob: pending.blob,
+      embedding: pending.embedding,
+      label,
+      category,
+      confidence: custom ? null : pending.confidence,
+      color: pending.color,
+      note: el("note").value.trim(),
+      location: el("loc").value.trim(),
+    });
+
+    URL.revokeObjectURL(pending.url);
+    pending = null;
+
+    el("previewWrap").hidden = true;
+    el("preview").removeAttribute("src");
+    el("labelChips").innerHTML = "";
+    el("note").value = "";
+    el("loc").value = "";
+    el("customLabel").value = "";
+    el("customLabel").hidden = true;
+
+    setText("addStatus", "Saved ✓");
+    toast("Saved to lost & found");
+    galleryDirty = true;
+  } catch (err) {
+    console.error(err);
+    setText("addStatus", `Error: ${err.message}`, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Save to lost & found";
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * search flow
+ * ------------------------------------------------------------------ */
+
+async function handleSearchFile(file) {
+  if (!file) return;
+  if (!sb) return setText("searchStatus", "Supabase isn't configured.", true);
+
+  el("results").innerHTML = "";
+  setText("searchStatus", "Preparing photo…");
+
+  try {
+    const prepared = await prepare(file);
+    setText("searchStatus", modelReady ? "Searching…" : "Loading AI model (first time only)…");
+
+    const embedding = await embed(prepared.blob);
+    setText("searchStatus", "Searching…");
+
+    const results = await searchItems(embedding);
+    URL.revokeObjectURL(prepared.url);
+
+    const box = el("results");
     box.innerHTML = "";
-    if (!items.length) {
-      box.innerHTML = '<p class="empty">Nothing yet. Add the first found item.</p>';
+
+    if (!results.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "Nothing handed in yet. Check back soon.";
+      box.appendChild(empty);
+      setText("searchStatus", "No items in lost & found yet");
       return;
     }
-    for (const it of items) box.appendChild(card(it, null));
+
+    const best = results[0]?.similarity ?? 0;
+    for (const item of results) {
+      box.appendChild(makeCard(item, { score: item.similarity, onClaim: claimAndRefresh }));
+    }
+
+    setText(
+      "searchStatus",
+      best < 0.5
+        ? "Closest items — none look like an exact match"
+        : `${results.length} possible match${results.length === 1 ? "" : "es"}`
+    );
+
+    // bring the ranked results into view (they sit below the hero)
+    el("results").scrollIntoView({ behavior: profile.reducedMotion ? "auto" : "smooth", block: "start" });
   } catch (err) {
-    box.innerHTML = `<p class="empty">Couldn't load: ${err.message}</p>`;
+    console.error(err);
+    setText("searchStatus", `Error: ${err.message}`, true);
   }
 }
 
-document.querySelectorAll("[data-tab]").forEach((btn) => {
-  btn.onclick = () => {
-    document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === btn));
-    document.querySelectorAll("[data-pane]").forEach((p) =>
-      p.classList.toggle("active", p.dataset.pane === btn.dataset.tab)
-    );
-    if (btn.dataset.tab === "browse") refreshGallery();
-  };
+async function claimAndRefresh(item) {
+  const code = await claimItem(item.id);
+  galleryDirty = true;
+  return code;
+}
+
+/* ------------------------------------------------------------------ *
+ * browse
+ * ------------------------------------------------------------------ */
+
+let galleryItems = [];
+let galleryDirty = true;
+let activeCategory = "all";
+
+function renderFilters() {
+  const box = el("filters");
+  box.innerHTML = "";
+
+  const cats = ["all", ...new Set(galleryItems.map((i) => i.category).filter(Boolean))];
+
+  for (const cat of cats) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip" + (cat === activeCategory ? " on" : "");
+    chip.textContent = cat === "all" ? "Everything" : cat;
+    chip.addEventListener("click", () => {
+      activeCategory = cat;
+      renderFilters();
+      renderGallery();
+    });
+    box.appendChild(chip);
+  }
+}
+
+function renderGallery() {
+  const box = el("gallery");
+  box.innerHTML = "";
+
+  const items =
+    activeCategory === "all"
+      ? galleryItems
+      : galleryItems.filter((i) => i.category === activeCategory);
+
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Nothing here yet. Add the first found item.";
+    box.appendChild(empty);
+    return;
+  }
+
+  for (const item of items) {
+    box.appendChild(makeCard(item, { onClaim: claimAndRefresh }));
+  }
+}
+
+async function refreshGallery(force = false) {
+  if (!galleryDirty && !force) return;
+  const box = el("gallery");
+  box.innerHTML = '<p class="empty">Loading…</p>';
+
+  try {
+    galleryItems = await loadGallery();
+    galleryDirty = false;
+    renderFilters();
+    renderGallery();
+  } catch (err) {
+    box.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = `Couldn't load items: ${err.message}`;
+    box.appendChild(p);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * wiring
+ * ------------------------------------------------------------------ */
+
+function showView(name) {
+  document.querySelectorAll("#seg button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === name);
+  });
+  document.querySelectorAll(".view").forEach((v) => {
+    v.classList.toggle("on", v.id === `view-${name}`);
+  });
+  if (name === "browse") refreshGallery();
+  if (name === "search" && !modelReady && profile.preload) loadModel().catch(() => {});
+}
+
+document.querySelectorAll("#seg button").forEach((btn) => {
+  btn.addEventListener("click", () => showView(btn.dataset.view));
 });
 
-$("#add-form").onsubmit = async (e) => {
-  e.preventDefault();
-  if (!sb) return setStatus("Configure Supabase first.");
-  const file = $("#add-file").files[0];
-  if (!file) return;
-  try {
-    setStatus("Embedding + uploading…");
-    await addItem(file, $("#add-note").value.trim(), $("#add-loc").value.trim());
-    e.target.reset();
-    setStatus("Added ✓");
-    refreshGallery();
-  } catch (err) {
-    console.error(err);
-    setStatus("Error: " + err.message);
-  }
-};
+/* file pickers */
+el("searchFile").addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  handleSearchFile(file);
+});
 
-$("#search-file").onchange = async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  if (!sb) return setStatus("Configure Supabase first.");
-  try {
-    setStatus("Loading model + searching…");
-    const results = await search(file);
-    renderResults(results);
-    setStatus(`${results.length} match${results.length === 1 ? "" : "es"}`);
-  } catch (err) {
-    console.error(err);
-    setStatus("Error: " + err.message);
-  }
-};
+el("addFile").addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  handleAddFile(file);
+});
 
-if (sb) refreshGallery();
+/* drag & drop */
+for (const [dropId, handler] of [
+  ["searchDrop", handleSearchFile],
+  ["addDrop", handleAddFile],
+]) {
+  const drop = el(dropId);
+  drop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    drop.classList.add("over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handler(file);
+  });
+}
+
+/* webcam */
+el("searchCam").addEventListener("click", () => openCam("search"));
+el("addCam").addEventListener("click", () => openCam("add"));
+el("camCancel").addEventListener("click", closeCam);
+el("camShot").addEventListener("click", capturePhoto);
+el("camModal").addEventListener("click", (e) => {
+  if (e.target === el("camModal")) closeCam();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !el("camModal").hidden) closeCam();
+});
+
+/* save */
+el("save").addEventListener("click", submitItem);
+el("customLabel").addEventListener("input", (e) => {
+  if (pending) pending.label = e.target.value.trim() || null;
+});
+
+/* header tier badge */
+el("tier").textContent = `auto · ${profile.tier}`;
+
+/* service worker */
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+
+/* preload the model on capable devices, after first paint */
+if (profile.preload) {
+  const start = () => loadModel().catch(() => {});
+  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 3000 });
+  else setTimeout(start, 1400);
+}
+
+if (sb) refreshGallery(true);
+else setText("searchStatus", "Add your Supabase URL + key in foundit/config.js", true);

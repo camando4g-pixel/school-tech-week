@@ -1,0 +1,69 @@
+<!doctype html>
+<html><body style="background:#111;color:#eee;font-family:monospace;padding:20px">
+<pre id="out">starting…</pre>
+<script type="module">
+import { AutoTokenizer, CLIPTextModelWithProjection } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
+
+const out = document.getElementById('out');
+const log = (m) => { out.textContent += '\n' + m; };
+
+const LABELS = {
+  drinkware: ["water bottle","thermos","coffee cup","travel mug","reusable cup","soda can","juice box","baby bottle","flask","tumbler","sports bottle","glass bottle","protein shaker"],
+  bags: ["backpack","school bag","handbag","tote bag","gym bag","duffel bag","laptop bag","messenger bag","pencil case","lunch bag","shopping bag","fanny pack","waist bag"],
+  clothing: ["jacket","hoodie","sweater","sweatshirt","t-shirt","shirt","polo shirt","dress","skirt","trousers","jeans","shorts","scarf","hat","beanie","cap","raincoat","socks","gloves"],
+  shoes: ["sneakers","running shoes","football boots","sandals","flip flops","boots","school shoes","slippers"],
+  electronics: ["smartphone","tablet","laptop","smartwatch","headphones","earbuds","wireless earbuds","speaker","camera","calculator","graphing calculator","power bank","computer mouse","keyboard","USB drive","memory card","earphone case","lanyard"],
+  chargers: ["phone charger","laptop charger","USB cable","lightning cable","charging brick","power adapter","dongle","extension cord"],
+  stationery: ["pen","pencil","marker","highlighter","eraser","sharpener","ruler","scissors","glue stick","stapler","tape","compass","protractor","correction tape","geometry set","sticky notes"],
+  books: ["textbook","notebook","exercise book","binder","folder","planner","diary","novel","comic book","sketchbook"],
+  keys: ["keys","keychain","car keys","house keys","wallet","purse","card holder","ID card"],
+  glasses: ["eyeglasses","sunglasses","reading glasses","watch","bracelet","necklace","ring","hair clip"],
+  sports: ["football","basketball","volleyball","tennis racket","badminton racket","cricket bat","skipping rope","yoga mat","gym gloves","shin pads","swimming goggles"],
+  misc: ["umbrella","lunchbox","food container","teddy bear","toy","torch","hairbrush","makeup bag","perfume","deodorant","hand sanitizer","face mask","tissues","reusable straw","badge","name tag","sunscreen"]
+};
+
+const TEMPLATES = ["a photo of a {}", "a close-up photo of a {}", "a {} on a table"];
+
+(async () => {
+  const t0 = performance.now();
+  try {
+    log('tokenizer…');
+    const tok = await AutoTokenizer.from_pretrained('Xenova/mobileclip_s0');
+    log('text model…');
+    const model = await CLIPTextModelWithProjection.from_pretrained('Xenova/mobileclip_s0', { dtype: 'q8' });
+    log('ready (' + Math.round(performance.now() - t0) + 'ms)');
+
+    const entries = [];
+    for (const [category, labels] of Object.entries(LABELS)) {
+      const prompts = [];
+      for (const label of labels) for (const t of TEMPLATES) prompts.push(t.replace('{}', label));
+      const inputs = tok(prompts, { padding: 'max_length', truncation: true });
+      const { text_embeds } = await model(inputs);
+      const all = text_embeds.tolist();
+      labels.forEach((label, li) => {
+        const vecs = all.slice(li * TEMPLATES.length, li * TEMPLATES.length + TEMPLATES.length);
+        const dim = vecs[0].length;
+        const avg = new Array(dim).fill(0);
+        for (const v of vecs) for (let i = 0; i < dim; i++) avg[i] += v[i] / vecs.length;
+        const norm = Math.hypot(...avg) || 1;
+        entries.push({ label, category, embedding: avg.map(x => +(x / norm).toFixed(5)) });
+      });
+      log(category + ' → ' + entries.length);
+    }
+
+    const payload = { model: 'Xenova/mobileclip_s0', dim: 512, labels: entries };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'labels.json';
+    a.click();
+    log('DOWNLOADED ' + entries.length + ' labels in ' + Math.round(performance.now() - t0) + 'ms');
+    window.__labelsDone = entries.length;
+  } catch (e) {
+    log('ERR ' + e.message);
+    console.error(e);
+    window.__labelsDone = 'error';
+  }
+})();
+</script>
+</body></html>

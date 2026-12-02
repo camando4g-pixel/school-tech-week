@@ -1,44 +1,117 @@
 # School Tech Week
 
-Three demos, one repo.
+Three browser demos, one repo, no paid APIs.
 
 | Folder | Project | What it does | Backend |
 |---|---|---|---|
-| `foundit/` | **FoundIt** | Photo-search the school lost & found | Supabase (shared) |
-| `mistakedeck/` | **MistakeDeck** | Wrong answers on a forgetting curve | localStorage |
-| `focustrace/` | **FocusTrace** | Webcam focus session tracker | none (local) |
+| `foundit/` | **FoundIt** | Photo-search the school lost & found + auto-identifies 149 object types | Supabase (shared) |
+| `mistakedeck/` | **MistakeDeck** | Wrong answers on a forgetting curve (SM-2) | localStorage |
+| `focustrace/` | **FocusTrace** | Webcam focus session tracker | none — runs on-device |
 
-Open `index.html` to get the hub page.
+Open `index.html` for the hub page.
+
+---
+
+## FoundIt — how it works
+
+1. **Add** a photo → MobileCLIP (on-device) turns it into a 512-number fingerprint and guesses the object (`water bottle · 38%`, `sports bottle · 35%`, `flask · 27%`). You can correct the label with one tap.
+2. The photo goes to Supabase Storage, the fingerprint to a Postgres `vector(512)` column.
+3. **Search** with a photo → cosine similarity search (`match_foundit`) ranks everything handed in.
+4. **That's mine** → item is claimed and you get a 4-character claim code for the office.
+
+### Model & download
+
+- Vision model: **MobileCLIP-S0 fp16, 21.8 MB** (`foundit/models/`, vendored — no HuggingFace download at runtime).
+- Runtime: ONNX Runtime WASM (`foundit/ort/`, vendored).
+- Labels: 149 object types × 3 prompt templates, precomputed once into `foundit/labels.json` (634 KB).
+- First visit downloads the model once; the service worker + immutable cache headers make every later visit **0 MB**.
+
+> Why fp16 and not int8? The quantized MobileCLIP vision encoder loses alignment with the text space (it labelled a bottle "house keys"). fp16 is identical in accuracy to fp32 at half the size.
+
+### Adaptive device tiers
+
+`foundit/device.js` reads CPU cores, device memory, network type, Save-Data and WebGPU, then sets `low / mid / high`:
+
+| Tier | Behaviour |
+|---|---|
+| `low` | no background preload, 1024 px uploads, single WASM thread |
+| `mid` | preloads the model when idle, 1400 px uploads |
+| `high` | same, plus more WASM threads when cross-origin isolated |
+
+The tier is shown in the header and adjusts automatically — no setting to pick.
+
+### Camera
+
+- `Use webcam` uses `getUserMedia` with the rear camera preferred, and falls back cleanly if permission is denied or no camera exists.
+- The photo picker also opens the native camera on phones.
+- Camera requires **HTTPS** (or `localhost`). Netlify gives you HTTPS automatically.
+
+---
 
 ## Run locally
 
-Camera and ES modules need `http://`, not `file://`.
+ES modules and the camera need `http://`, not `file://`.
 
 ```powershell
-npx serve .
-# or, if you have Python:
 python -m http.server 8080
 ```
 
-Then open http://localhost:3000 (or :8080).
+Then open <http://localhost:8080>.
 
-## FoundIt + Supabase (5 min)
+---
 
-1. Create a free project at https://supabase.com
-2. **SQL Editor** → paste `supabase/schema.sql` → **Run**
-3. **Project Settings → API** → copy the **Project URL** and the **anon public** key
-4. Paste them into `foundit/config.js`
+## FoundIt + Supabase (5 min, already done for this repo)
 
-The `anon` key is public by design. **Never** put the `service_role` key in the frontend or the repo.
+1. Create a free project at <https://supabase.com>.
+2. **SQL Editor** → paste `supabase/schema.sql` → **Run**.
+3. **Project Settings → API** → copy the **Project URL** and **publishable / anon key**.
+4. Paste them into `foundit/config.js`.
 
-Then: Add found item → upload a photo. Search → upload a photo, get ranked matches.
+The publishable key is public by design. **Never** put the `service_role` / secret key in the frontend or the repo.
 
-## Build order
+> If the table was created before the `label / category / color / claim_code` columns, just re-run `supabase/schema.sql` — every statement is idempotent.
 
-1. **FoundIt** — needs Supabase setup, so start it first. Flagship demo.
-2. **MistakeDeck** — zero dependencies, fastest win.
-3. **FocusTrace** — riskiest live (lighting/angles). Record a backup video.
+---
 
-## Deploy
+## Deploy to Netlify
 
-Free static hosting: GitHub Pages, Netlify, or Cloudflare Pages. Point it at the repo root.
+The repo is a plain static site — no build step.
+
+**Option A — connect GitHub (recommended)**
+
+1. Netlify → **Add new site → Import an existing project** → pick this repo.
+2. Build command: leave empty. Publish directory: `.` (already set in `netlify.toml`).
+3. Deploy. HTTPS and caching headers are applied automatically.
+
+**Option B — drag & drop**
+
+Drag the repo folder onto <https://app.netlify.com/drop>.
+
+`netlify.toml` sets long-lived immutable caching for `/foundit/models/*` and `/foundit/ort/*`, and revalidation for app code so updates land immediately.
+
+---
+
+## Repo map
+
+```
+index.html                 hub page
+netlify.toml               static deploy + cache headers
+shared/app.css             shared styling for MistakeDeck / FocusTrace
+foundit/
+  index.html               app shell
+  app.js                   model, auto-ID, search, claim, webcam
+  device.js                adaptive tier detection
+  style.css                3-colour UI (ink / surface / lime)
+  config.js                Supabase URL + publishable key
+  labels.json              149 precomputed label embeddings
+  models/…/vision_model_fp16.onnx
+  ort/…                    ONNX Runtime WASM
+  sw.js                    offline shell + model cache
+  manifest.webmanifest     installable PWA
+supabase/schema.sql        table, vector index, RPC, RLS, grants, bucket
+tools/generate-labels.html one-off script that regenerated labels.json
+```
+
+## Regenerating labels
+
+`tools/generate-labels.html` (serve the repo, open it in a browser) downloads the MobileCLIP text encoder once, embeds every label, and downloads a fresh `labels.json`. Replace `foundit/labels.json` with it and bump the service-worker cache name in `foundit/sw.js`.

@@ -1,5 +1,5 @@
 -- Run this in Supabase → SQL Editor → Run
--- FoundIt: shared lost & found with visual search (pgvector)
+-- FoundIt: shared lost & found with visual search (pgvector + 512-dim CLIP)
 
 create extension if not exists vector;
 
@@ -11,29 +11,49 @@ create table if not exists public.foundit_items (
   location text,
   found_on date not null default current_date,
   status text not null default 'unclaimed' check (status in ('unclaimed','claimed')),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  label text,
+  category text,
+  color text,
+  claim_code text,
+  label_confidence double precision
 );
+
+-- Columns added after the first version (safe to re-run)
+alter table public.foundit_items add column if not exists label text;
+alter table public.foundit_items add column if not exists category text;
+alter table public.foundit_items add column if not exists color text;
+alter table public.foundit_items add column if not exists claim_code text;
+alter table public.foundit_items add column if not exists label_confidence double precision;
 
 create index if not exists foundit_items_embedding_idx
   on public.foundit_items using hnsw (embedding vector_cosine_ops);
 
-create or replace function public.match_foundit(
+drop function if exists public.match_foundit(vector, integer);
+drop function if exists public.match_foundit(vector, integer, text);
+
+create function public.match_foundit(
   query_embedding vector(512),
-  match_count int default 6
+  match_count int default 6,
+  filter_category text default null
 )
 returns table (
   id uuid,
   photo_url text,
   note text,
   location text,
+  label text,
+  category text,
+  created_at timestamptz,
   similarity float
 )
 language sql stable
 as $$
-  select id, photo_url, note, location,
+  select id, photo_url, note, location, label, category, created_at,
          1 - (embedding <=> query_embedding) as similarity
   from public.foundit_items
   where status = 'unclaimed'
+    and (filter_category is null or category = filter_category)
   order by embedding <=> query_embedding
   limit match_count;
 $$;
@@ -53,7 +73,7 @@ create policy "foundit update" on public.foundit_items for update using (true);
 -- API roles need explicit grants on tables created in the SQL editor
 grant usage on schema public to anon, authenticated, service_role;
 grant select, insert, update, delete on public.foundit_items to anon, authenticated, service_role;
-grant execute on function public.match_foundit(vector, integer) to anon, authenticated, service_role;
+grant execute on function public.match_foundit(vector, integer, text) to anon, authenticated, service_role;
 
 -- Public photo bucket
 insert into storage.buckets (id, name, public)
