@@ -1,10 +1,16 @@
-const CACHE = "foundit-v1";
+const VERSION = "v3";
+const SHELL_CACHE = `foundit-shell-${VERSION}`;
+const ASSET_CACHE = "foundit-assets-v1"; // model + wasm: immutable, kept across app updates
+
 const SHELL = [
   "./",
   "./index.html",
   "./style.css",
+  "./app.js?v=19",
   "./device.js",
   "./config.js",
+  "./vendor/supabase.js",
+  "./vendor/transformers.js",
   "./labels.json",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -13,7 +19,7 @@ const SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
   );
 });
 
@@ -21,15 +27,22 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith("foundit-") && k !== SHELL_CACHE && k !== ASSET_CACHE)
+            .map((k) => caches.delete(k))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });
 
-const HEAVY = /\.(onnx|wasm|mjs|json|png|jpe?g|webp|svg|woff2?)$/i;
+const isAsset = (url) => /\/foundit\/(models|ort)\//.test(url.pathname);
+const HEAVY = /\.(json|png|jpe?g|webp|svg|woff2?)$/i;
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);
@@ -37,8 +50,8 @@ async function cacheFirst(request) {
   return res;
 }
 
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE);
+async function networkFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
   try {
     const res = await fetch(request);
     if (res.ok) cache.put(request, res.clone());
@@ -62,9 +75,18 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(request, SHELL_CACHE));
     return;
   }
 
-  event.respondWith(HEAVY.test(url.pathname) ? cacheFirst(request) : networkFirst(request));
+  if (isAsset(url)) {
+    event.respondWith(cacheFirst(request, ASSET_CACHE));
+    return;
+  }
+
+  event.respondWith(
+    HEAVY.test(url.pathname)
+      ? cacheFirst(request, SHELL_CACHE)
+      : networkFirst(request, SHELL_CACHE)
+  );
 });

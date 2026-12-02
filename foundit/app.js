@@ -1,11 +1,12 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   AutoProcessor,
   CLIPVisionModelWithProjection,
   RawImage,
   env,
-} from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+} from "./vendor/transformers.js";
 import { getProfile } from "./device.js";
+
+const { createClient } = window.supabase;
 
 /* ------------------------------------------------------------------ *
  * setup
@@ -17,7 +18,7 @@ const MODEL_ID = "Xenova/mobileclip_s0";
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
 env.localModelPath = new URL("./models/", import.meta.url).href;
-env.useBrowserCache = true;
+env.useBrowserCache = false;
 env.backends.onnx.wasm.wasmPaths = new URL("./ort/", import.meta.url).href;
 env.backends.onnx.wasm.numThreads =
   self.crossOriginIsolated && profile.tier !== "low"
@@ -247,8 +248,17 @@ function makeClaimCode() {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 async function saveItem({ blob, embedding, label, category, confidence, color, note, location }) {
-  const path = `${crypto.randomUUID()}.jpg`;
+  const path = `${uuid()}.jpg`;
   const { error: upErr } = await sb.storage
     .from("foundit")
     .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
@@ -798,15 +808,29 @@ el("customLabel").addEventListener("input", (e) => {
 el("tier").textContent = `auto · ${profile.tier}`;
 
 /* service worker */
-if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  });
-}
+const swReady = (async () => {
+  const secure = location.protocol === "https:" || location.hostname === "localhost";
+  if (!("serviceWorker" in navigator) || !secure) return;
+  try {
+    await navigator.serviceWorker.register("./sw.js");
+    await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+    if (!navigator.serviceWorker.controller) {
+      await Promise.race([
+        new Promise((r) =>
+          navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })
+        ),
+        new Promise((r) => setTimeout(r, 2500)),
+      ]);
+    }
+  } catch { /* offline support is optional */ }
+})();
 
-/* preload the model on capable devices, after first paint */
+/* preload the model on capable devices, after first paint + SW control */
 if (profile.preload) {
-  const start = () => loadModel().catch(() => {});
+  const start = () => swReady.then(() => loadModel()).catch(() => {});
   if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 3000 });
   else setTimeout(start, 1400);
 }

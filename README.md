@@ -104,6 +104,7 @@ foundit/
   style.css                3-colour UI (ink / surface / lime)
   config.js                Supabase URL + publishable key
   labels.json              149 precomputed label embeddings
+  vendor/                  transformers.js + supabase-js (no CDN at runtime)
   models/…/vision_model_fp16.onnx
   ort/…                    ONNX Runtime WASM
   sw.js                    offline shell + model cache
