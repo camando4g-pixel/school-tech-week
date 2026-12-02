@@ -474,6 +474,7 @@ function renderChips(top) {
       box.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
       chip.classList.add("on");
       el("customLabel").hidden = true;
+      el("customLabel").value = "";
       if (pending) {
         pending.label = item.label;
         pending.category = item.category;
@@ -494,6 +495,7 @@ function renderChips(top) {
     input.hidden = false;
     input.focus();
     if (pending) {
+      pending.label = null;
       pending.category = "other";
       pending.confidence = null;
     }
@@ -505,16 +507,23 @@ async function handleAddFile(file) {
   if (!file) return;
   if (!sb) return setText("addStatus", "Supabase isn't configured.", true);
 
+  if (pending) {
+    URL.revokeObjectURL(pending.url);
+    pending = null;
+  }
+
   el("previewWrap").hidden = false;
   el("save").disabled = true;
   el("customLabel").hidden = true;
   el("customLabel").value = "";
   el("labelChips").innerHTML = "";
-  el("preview").src = URL.createObjectURL(file);
+  const initialUrl = URL.createObjectURL(file);
+  el("preview").src = initialUrl;
   setText("addStatus", "Preparing photo…");
 
   try {
     const prepared = await prepare(file);
+    URL.revokeObjectURL(initialUrl);
     el("preview").src = prepared.url;
 
     setText("addStatus", modelReady ? "Identifying item…" : "Loading AI model (first time only)…");
