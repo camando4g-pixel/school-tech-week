@@ -23,11 +23,13 @@
   for = "/ort/ort-wasm-simd-threaded.jsep.mjs"
   [headers.values]
     Content-Type = "text/javascript; charset=utf-8"
+    Cache-Control = "public, max-age=31536000, immutable"
 
 [[headers]]
   for = "/ort/ort-wasm-simd-threaded.jsep.wasm"
   [headers.values]
     Content-Type = "application/wasm"
+    Cache-Control = "public, max-age=31536000, immutable"
 
 # Versioned with ?v=1 in app.js and sw.js. Bump both when labels change.
 [[headers]]
