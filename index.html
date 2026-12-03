@@ -21,6 +21,7 @@
   <button data-view="search" class="on">Search</button>
   <button data-view="add">Add</button>
   <button data-view="browse">Browse</button>
+  <button data-view="staff">Staff</button>
 </nav>
 
 <div class="modelbar" id="modelbar" hidden><i id="modelbarFill"></i></div>
@@ -40,6 +41,15 @@
     <button class="ghost" id="searchCam" type="button">Use camera</button>
     <div class="status" id="searchStatus"></div>
     <div class="grid" id="results"></div>
+
+    <details class="track">
+      <summary>Already claimed? Check your reference</summary>
+      <div class="track-row">
+        <input type="text" id="trackCode" placeholder="Reference code" autocomplete="off" autocapitalize="characters">
+        <button class="ghost" id="trackBtn" type="button">Check</button>
+      </div>
+      <div class="status" id="trackStatus"></div>
+    </details>
   </section>
 
   <section id="view-add" class="view">
@@ -60,8 +70,26 @@
       <img id="preview" alt="Selected item">
       <div class="chips" id="labelChips"></div>
       <input type="text" id="customLabel" placeholder="Item name" hidden>
-      <input type="text" id="note" placeholder="Note (optional)">
-      <input type="text" id="loc" placeholder="Where found?">
+      <label class="field">
+        <span>Note for the office (optional)</span>
+        <input type="text" id="note" placeholder="e.g. found near the water fountain">
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>Found at</span>
+          <input type="text" id="loc" placeholder="e.g. Library, room 12">
+        </label>
+        <label class="field">
+          <span>Drop-off point</span>
+          <select id="dropoff">
+            <option>Admin office</option>
+            <option>Front desk</option>
+            <option>Library desk</option>
+            <option>Security office</option>
+            <option>Staff room</option>
+          </select>
+        </label>
+      </div>
       <button class="primary" id="save" type="button">Save to lost &amp; found</button>
     </div>
   </section>
@@ -69,6 +97,35 @@
   <section id="view-browse" class="view">
     <div class="filters" id="filters"></div>
     <div class="grid" id="gallery"></div>
+  </section>
+
+  <section id="view-staff" class="view">
+    <div class="hero">
+      <h1>Staff desk</h1>
+      <p>Check a claim against the item, then hand it back.</p>
+    </div>
+
+    <div class="panel" id="staffLock">
+      <label class="field">
+        <span>Staff PIN</span>
+        <input type="password" id="staffPin" inputmode="numeric" autocomplete="off" placeholder="••••">
+      </label>
+      <button class="primary" id="staffUnlock" type="button">Unlock desk</button>
+      <div class="status" id="staffStatus"></div>
+    </div>
+
+    <div id="staffDesk" hidden>
+      <div class="staff-head">
+        <div class="stats" id="staffStats"></div>
+        <button class="ghost" id="staffLockBtn" type="button">Lock</button>
+      </div>
+      <div class="filters" id="staffFilters"></div>
+      <div class="staff-list" id="staffClaims"></div>
+      <details class="staff-items">
+        <summary>All found items</summary>
+        <div class="staff-list" id="staffItems"></div>
+      </details>
+    </div>
   </section>
 </main>
 
@@ -83,10 +140,46 @@
   </div>
 </div>
 
+<div class="modal" id="claimModal" hidden>
+  <div class="modal-inner sheet" role="dialog" aria-modal="true" aria-labelledby="claimTitle">
+    <div class="sheet-head">
+      <h2 id="claimTitle">Claim this item</h2>
+      <button class="icon-btn" id="claimClose" type="button" aria-label="Close">×</button>
+    </div>
+
+    <div class="sheet-body" id="claimFormBody">
+      <div class="claim-item" id="claimItem"></div>
+      <label class="field">
+        <span>Your name</span>
+        <input type="text" id="claimName" autocomplete="name" maxlength="80" placeholder="First and last name">
+      </label>
+      <label class="field">
+        <span>Phone or email</span>
+        <input type="text" id="claimContact" autocomplete="email" maxlength="120" placeholder="So the office can reach you">
+      </label>
+      <label class="field">
+        <span>Proof it's yours</span>
+        <textarea id="claimNote" rows="3" maxlength="500" placeholder="A detail staff can check: sticker, scratch, engraving, contents…"></textarea>
+        <small>Staff compare this with the item. A reference code alone is not enough.</small>
+      </label>
+      <button class="primary" id="claimSubmit" type="button">Send claim to the office</button>
+      <div class="status" id="claimStatus"></div>
+    </div>
+
+    <div class="sheet-body" id="claimSuccess" hidden>
+      <p class="eyebrow">Your claim reference</p>
+      <div class="bigcode" id="claimCode">------</div>
+      <p class="success-copy">Take this reference and your ID to <strong id="claimDropoff">Admin office</strong>.</p>
+      <p class="fine">Staff will check your description against the item before handing it over. The code on its own cannot collect it.</p>
+      <button class="ghost" id="claimDone" type="button">Done</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 
 <script src="./vendor/supabase.js"></script>
 <script src="./config.js"></script>
-<script type="module" src="./app.js?v=21"></script>
+<script type="module" src="./app.js?v=22"></script>
 </body>
 </html>

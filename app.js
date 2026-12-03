@@ -257,7 +257,7 @@ function uuid() {
   });
 }
 
-async function saveItem({ blob, embedding, label, category, confidence, color, note, location }) {
+async function saveItem({ blob, embedding, label, category, confidence, color, note, location, dropoff }) {
   const path = `${uuid()}.jpg`;
   const { error: upErr } = await sb.storage
     .from("foundit")
@@ -271,6 +271,7 @@ async function saveItem({ blob, embedding, label, category, confidence, color, n
     embedding: JSON.stringify(embedding),
     note: note || null,
     location: location || null,
+    dropoff: dropoff || "Admin office",
     label: label || null,
     category: category || null,
     color: color || null,
@@ -293,18 +294,68 @@ async function searchItems(embedding) {
 async function loadGallery() {
   const { data, error } = await sb
     .from("foundit_items")
-    .select("id, photo_url, note, location, found_on, status, label, category, color, created_at")
+    .select("id, photo_url, note, location, dropoff, found_on, status, label, category, color, created_at")
     .order("created_at", { ascending: false })
     .limit(150);
   if (error) throw error;
   return data || [];
 }
 
-async function claimItem(id) {
-  const { error } = await sb.from("foundit_items").update({ status: "claimed" }).eq("id", id);
+/* owner side: a claim carries proof, not just a code */
+async function createClaim(item, { name, contact, note }) {
+  const { data, error } = await sb.rpc("create_claim", {
+    p_item_id: item.id,
+    p_name: name,
+    p_contact: contact,
+    p_note: note,
+  });
   if (error) throw error;
-  const { data } = await sb.from("foundit_items").select("claim_code").eq("id", id).maybeSingle();
-  return data?.claim_code || null;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error("The office did not return a reference.");
+  return row;
+}
+
+async function lookupClaim(code) {
+  const { data, error } = await sb.rpc("claim_lookup", { p_code: code });
+  if (error) throw error;
+  return (Array.isArray(data) ? data[0] : data) || null;
+}
+
+/* staff side: every call re-checks the PIN on the server */
+async function staffCheckPin(pin) {
+  const { data, error } = await sb.rpc("staff_check_pin", { p_pin: pin });
+  if (error) throw error;
+  return data === true;
+}
+
+async function staffListClaims(pin) {
+  const { data, error } = await sb.rpc("staff_list_claims", { p_pin: pin });
+  if (error) throw error;
+  return data || [];
+}
+
+async function staffListItems(pin) {
+  const { data, error } = await sb.rpc("staff_list_items", { p_pin: pin });
+  if (error) throw error;
+  return data || [];
+}
+
+async function staffClaimAction(pin, claimId, action) {
+  const { error } = await sb.rpc("staff_claim_action", {
+    p_pin: pin,
+    p_claim_id: claimId,
+    p_action: action,
+  });
+  if (error) throw error;
+}
+
+async function staffItemAction(pin, itemId, action) {
+  const { error } = await sb.rpc("staff_item_action", {
+    p_pin: pin,
+    p_item_id: itemId,
+    p_action: action,
+  });
+  if (error) throw error;
 }
 
 /* ------------------------------------------------------------------ *
@@ -358,9 +409,14 @@ function makeCard(item, { score = null, onClaim = null } = {}) {
   title.textContent = item.label || item.note || "Found item";
   body.appendChild(title);
 
+  const metaBits = [];
+  if (item.location) metaBits.push(`Found: ${item.location}`);
+  if (item.color) metaBits.push(item.color);
+  if (item.created_at) metaBits.push(timeAgo(item.created_at));
+
   const meta = document.createElement("span");
   meta.className = "meta";
-  meta.textContent = [item.location, item.color, timeAgo(item.created_at)].filter(Boolean).join(" · ");
+  meta.textContent = metaBits.join(" · ");
   body.appendChild(meta);
 
   if (item.note && item.note !== item.label) {
@@ -370,30 +426,29 @@ function makeCard(item, { score = null, onClaim = null } = {}) {
     body.appendChild(note);
   }
 
-  if (item.status === "claimed") {
+  if (item.dropoff && item.status !== "collected") {
+    const collect = document.createElement("span");
+    collect.className = "meta";
+    collect.textContent = `Collect at ${item.dropoff}`;
+    body.appendChild(collect);
+  }
+
+  if (item.status === "collected") {
     const badge = document.createElement("span");
     badge.className = "claimed";
-    badge.textContent = "Claimed";
+    badge.textContent = "Collected";
+    body.appendChild(badge);
+  } else if (item.status === "claimed") {
+    const badge = document.createElement("span");
+    badge.className = "claimed";
+    badge.textContent = "Reserved for owner";
     body.appendChild(badge);
   } else if (onClaim) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "claim";
     btn.textContent = "That's mine";
-    btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      btn.textContent = "Claiming…";
-      try {
-        const code = await onClaim(item);
-        btn.textContent = "Claimed ✓";
-        if (code) toast(`Claim code ${code} — show it at the office`);
-        else toast("Claimed — ask at the office");
-      } catch (err) {
-        btn.disabled = false;
-        btn.textContent = "That's mine";
-        toast(`Couldn't claim: ${err.message}`);
-      }
-    });
+    btn.addEventListener("click", () => onClaim(item));
     body.appendChild(btn);
   }
 
@@ -659,6 +714,7 @@ async function submitItem() {
       color: pending.color,
       note: el("note").value.trim(),
       location: el("loc").value.trim(),
+      dropoff: el("dropoff").value,
     });
 
     URL.revokeObjectURL(pending.url);
@@ -669,6 +725,7 @@ async function submitItem() {
     el("labelChips").innerHTML = "";
     el("note").value = "";
     el("loc").value = "";
+    el("dropoff").value = "Admin office";
     el("customLabel").value = "";
     el("customLabel").hidden = true;
 
@@ -719,7 +776,7 @@ async function handleSearchFile(file) {
 
     const best = results[0]?.similarity ?? 0;
     for (const item of results) {
-      box.appendChild(makeCard(item, { score: item.similarity, onClaim: claimAndRefresh }));
+      box.appendChild(makeCard(item, { score: item.similarity, onClaim: openClaim }));
     }
 
     setText(
@@ -735,12 +792,6 @@ async function handleSearchFile(file) {
     console.error(err);
     setText("searchStatus", `Error: ${err.message}`, true);
   }
-}
-
-async function claimAndRefresh(item) {
-  const code = await claimItem(item.id);
-  galleryDirty = true;
-  return code;
 }
 
 /* ------------------------------------------------------------------ *
@@ -789,7 +840,7 @@ function renderGallery() {
   }
 
   for (const item of items) {
-    box.appendChild(makeCard(item, { onClaim: claimAndRefresh }));
+    box.appendChild(makeCard(item, { onClaim: openClaim }));
   }
 }
 
@@ -813,6 +864,449 @@ async function refreshGallery(force = false) {
 }
 
 /* ------------------------------------------------------------------ *
+ * claim sheet + tracker
+ * ------------------------------------------------------------------ */
+
+let claimTarget = null;
+
+function openClaim(item) {
+  claimTarget = item;
+  el("claimFormBody").hidden = false;
+  el("claimSuccess").hidden = true;
+  el("claimName").value = "";
+  el("claimContact").value = "";
+  el("claimNote").value = "";
+  setText("claimStatus", "");
+
+  const box = el("claimItem");
+  box.innerHTML = "";
+
+  const img = document.createElement("img");
+  img.src = item.photo_url;
+  img.alt = "";
+
+  const info = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = item.label || item.note || "Found item";
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = [
+    item.location ? `Found at ${item.location}` : "",
+    item.dropoff ? `At ${item.dropoff}` : "",
+  ].filter(Boolean).join(" · ");
+  info.append(title, meta);
+  box.append(img, info);
+
+  el("claimModal").hidden = false;
+  setTimeout(() => el("claimName").focus(), 80);
+}
+
+function closeClaim() {
+  if (el("claimModal").hidden) return;
+  el("claimModal").hidden = true;
+  claimTarget = null;
+  if (galleryDirty) refreshGallery(true);
+}
+
+async function submitClaim() {
+  if (!claimTarget) return;
+
+  const item = claimTarget;
+  const name = el("claimName").value.trim();
+  const contact = el("claimContact").value.trim();
+  const note = el("claimNote").value.trim();
+
+  if (name.length < 2) return setText("claimStatus", "Add your name.", true);
+  if (contact.length < 5) return setText("claimStatus", "Add a phone number or email.", true);
+  if (note.length < 10) return setText("claimStatus", "Describe a detail staff can check (at least 10 characters).", true);
+
+  const btn = el("claimSubmit");
+  btn.disabled = true;
+  btn.textContent = "Sending…";
+  setText("claimStatus", "Sending to the office…");
+
+  try {
+    const row = await createClaim(item, { name, contact, note });
+    el("claimCode").textContent = row.claim_code || "------";
+    el("claimDropoff").textContent = row.dropoff || item.dropoff || "Admin office";
+    el("claimFormBody").hidden = true;
+    el("claimSuccess").hidden = false;
+    galleryDirty = true;
+  } catch (err) {
+    console.error(err);
+    setText("claimStatus", err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Send claim to the office";
+  }
+}
+
+const CLAIM_STATES = {
+  pending: "Waiting for staff to check it.",
+  verified: "Verified — bring your ID to the office to collect it.",
+  collected: "Collected. All done!",
+  rejected: "Not approved. Ask at the office if you think that's wrong.",
+};
+
+async function trackClaim() {
+  const code = el("trackCode").value.trim();
+  if (!code) return setText("trackStatus", "Enter the reference from your claim.", true);
+
+  setText("trackStatus", "Checking…");
+  try {
+    const row = await lookupClaim(code);
+    if (!row) {
+      setText("trackStatus", "No claim found with that reference.", true);
+      return;
+    }
+    const state = CLAIM_STATES[row.claim_status] || row.claim_status;
+    setText(
+      "trackStatus",
+      `${row.item_label || "Item"} — ${state} Collect at ${row.dropoff || "the office"}.`
+    );
+  } catch (err) {
+    setText("trackStatus", err.message, true);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * staff desk
+ * ------------------------------------------------------------------ */
+
+let staffPin = "";
+let staffClaimsData = [];
+let staffItemsData = [];
+let staffFilter = "pending";
+
+const STAFF_FILTERS = [
+  ["pending", "Pending"],
+  ["verified", "Verified"],
+  ["collected", "Collected"],
+  ["all", "All"],
+];
+
+function handleStaffError(err) {
+  const message = err?.message || "Something went wrong.";
+  if (/pin/i.test(message)) {
+    staffPin = "";
+    el("staffDesk").hidden = true;
+    el("staffLock").hidden = false;
+    setText("staffStatus", "That PIN didn't work.", true);
+    toast("Staff desk locked");
+  } else {
+    toast(message);
+  }
+}
+
+async function unlockStaff() {
+  const pin = el("staffPin").value.trim();
+  if (!pin) return setText("staffStatus", "Enter the staff PIN.", true);
+
+  const btn = el("staffUnlock");
+  btn.disabled = true;
+  btn.textContent = "Checking…";
+  setText("staffStatus", "");
+
+  try {
+    if (!(await staffCheckPin(pin))) {
+      setText("staffStatus", "That PIN didn't work.", true);
+      return;
+    }
+    staffPin = pin;
+    el("staffPin").value = "";
+    el("staffLock").hidden = true;
+    el("staffDesk").hidden = false;
+    staffFilter = "pending";
+    await loadStaff();
+  } catch (err) {
+    setText("staffStatus", err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Unlock desk";
+  }
+}
+
+function lockStaff() {
+  staffPin = "";
+  staffClaimsData = [];
+  staffItemsData = [];
+  el("staffDesk").hidden = true;
+  el("staffLock").hidden = false;
+  el("staffClaims").innerHTML = "";
+  el("staffItems").innerHTML = "";
+  el("staffStats").innerHTML = "";
+  el("staffFilters").innerHTML = "";
+  setText("staffStatus", "");
+}
+
+async function loadStaff() {
+  if (!staffPin) return;
+
+  const box = el("staffClaims");
+  box.innerHTML = '<p class="empty">Loading claims…</p>';
+
+  try {
+    const [claims, items] = await Promise.all([
+      staffListClaims(staffPin),
+      staffListItems(staffPin),
+    ]);
+    staffClaimsData = claims;
+    staffItemsData = items;
+    renderStaffStats();
+    renderStaffFilters();
+    renderStaffClaims();
+    renderStaffItems();
+  } catch (err) {
+    box.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = `Couldn't load the desk: ${err.message}`;
+    box.appendChild(p);
+    handleStaffError(err);
+  }
+}
+
+function renderStaffStats() {
+  const box = el("staffStats");
+  box.innerHTML = "";
+
+  for (const [status, label] of [
+    ["pending", "Pending"],
+    ["verified", "Verified"],
+    ["collected", "Collected"],
+  ]) {
+    const count = staffClaimsData.filter((c) => c.claim_status === status).length;
+    const stat = document.createElement("div");
+    stat.className = "stat";
+    const b = document.createElement("b");
+    b.textContent = String(count);
+    const small = document.createElement("small");
+    small.textContent = label;
+    stat.append(b, small);
+    box.appendChild(stat);
+  }
+}
+
+function renderStaffFilters() {
+  const box = el("staffFilters");
+  box.innerHTML = "";
+
+  for (const [value, label] of STAFF_FILTERS) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip" + (value === staffFilter ? " on" : "");
+    chip.textContent = label;
+    chip.addEventListener("click", () => {
+      staffFilter = value;
+      renderStaffFilters();
+      renderStaffClaims();
+    });
+    box.appendChild(chip);
+  }
+}
+
+function staffClaimCard(claim) {
+  const card = document.createElement("article");
+  card.className = "staff-claim";
+  card.dataset.status = claim.claim_status;
+
+  const img = document.createElement("img");
+  img.src = claim.item_photo;
+  img.alt = claim.item_label || "Found item";
+  img.loading = "lazy";
+
+  const info = document.createElement("div");
+  info.className = "info";
+
+  const headline = document.createElement("div");
+  headline.className = "staff-headline";
+  const title = document.createElement("strong");
+  title.textContent = claim.item_label || "Found item";
+  const tag = document.createElement("span");
+  tag.className = `tag ${claim.claim_status}`;
+  tag.textContent = claim.claim_status;
+  headline.append(title, tag);
+
+  const itemMeta = document.createElement("div");
+  itemMeta.className = "staff-meta";
+  itemMeta.textContent = [
+    claim.item_location ? `Found: ${claim.item_location}` : "",
+    `Drop-off: ${claim.item_dropoff}`,
+    `Item code ${claim.item_code || "—"}`,
+  ].filter(Boolean).join(" · ");
+
+  const person = document.createElement("div");
+  person.className = "staff-meta";
+  person.textContent = `${claim.claimant_name} · ${claim.claimant_contact}`;
+
+  const ref = document.createElement("div");
+  ref.className = "staff-meta";
+  ref.innerHTML = `Claim ref <span class="code"></span> · ${timeAgo(claim.created_at)}`;
+  ref.querySelector(".code").textContent = claim.claim_code;
+
+  const proof = document.createElement("div");
+  proof.className = "proof";
+  proof.textContent = claim.claimant_note;
+
+  info.append(headline, itemMeta, person, ref, proof);
+
+  const actions = document.createElement("div");
+  actions.className = "actions";
+
+  const addAction = (label, action, { solid = false, confirmText = null } = {}) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "claim" + (solid ? " solid" : "");
+    btn.textContent = label;
+    btn.addEventListener("click", async () => {
+      if (confirmText && !window.confirm(confirmText)) return;
+      const original = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Working…";
+      try {
+        await staffClaimAction(staffPin, claim.claim_id, action);
+        toast(
+          action === "collect"
+            ? "Item marked collected"
+            : action === "verify"
+              ? "Claim verified"
+              : "Claim rejected"
+        );
+        await loadStaff();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = original;
+        handleStaffError(err);
+      }
+    });
+    actions.appendChild(btn);
+  };
+
+  if (claim.claim_status === "pending") {
+    addAction("Verify", "verify", { solid: true });
+    addAction("Hand over", "collect", {
+      confirmText: `Hand this item over now? This closes every other open claim on it.`,
+    });
+    addAction("Not theirs", "reject", { confirmText: "Reject this claim?" });
+  } else if (claim.claim_status === "verified") {
+    addAction("Mark collected", "collect", {
+      solid: true,
+      confirmText: "Mark this item as collected and close the other claims?",
+    });
+    addAction("Not theirs", "reject", { confirmText: "Reject this verified claim?" });
+  }
+
+  card.append(img, info, actions);
+  return card;
+}
+
+function renderStaffClaims() {
+  const box = el("staffClaims");
+  box.innerHTML = "";
+
+  const rows = staffClaimsData.filter((claim) =>
+    staffFilter === "all" ? true : claim.claim_status === staffFilter
+  );
+
+  if (!rows.length) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent =
+      staffFilter === "all"
+        ? "No claims yet."
+        : `No ${staffFilter} claims right now.`;
+    box.appendChild(p);
+    return;
+  }
+
+  for (const claim of rows) box.appendChild(staffClaimCard(claim));
+}
+
+function renderStaffItems() {
+  const box = el("staffItems");
+  box.innerHTML = "";
+
+  if (!staffItemsData.length) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "No items yet.";
+    box.appendChild(p);
+    return;
+  }
+
+  for (const item of staffItemsData) {
+    const row = document.createElement("article");
+    row.className = "item-row";
+
+    const img = document.createElement("img");
+    img.src = item.photo_url;
+    img.alt = item.label || "Found item";
+    img.loading = "lazy";
+
+    const info = document.createElement("div");
+    info.className = "info";
+
+    const headline = document.createElement("div");
+    headline.className = "staff-headline";
+    const title = document.createElement("strong");
+    title.textContent = item.label || "Found item";
+    const tag = document.createElement("span");
+    tag.className = `tag ${item.status}`;
+    tag.textContent = item.status;
+    headline.append(title, tag);
+
+    const meta = document.createElement("div");
+    meta.className = "staff-meta";
+    meta.textContent = [
+      item.location ? `Found: ${item.location}` : "",
+      `Drop-off: ${item.dropoff}`,
+      `Item code ${item.claim_code || "—"}`,
+    ].filter(Boolean).join(" · ");
+
+    const claimMeta = document.createElement("div");
+    claimMeta.className = "staff-meta";
+    claimMeta.textContent = `${item.active_claims} open claim${Number(item.active_claims) === 1 ? "" : "s"} · ${item.total_claims} total`;
+
+    info.append(headline, meta, claimMeta);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const addAction = (label, action, confirmText) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "claim";
+      btn.textContent = label;
+      btn.addEventListener("click", async () => {
+        if (confirmText && !window.confirm(confirmText)) return;
+        btn.disabled = true;
+        btn.textContent = "Working…";
+        try {
+          await staffItemAction(staffPin, item.id, action);
+          toast(action === "collect" ? "Item marked collected" : "Item returned to the shelf");
+          await loadStaff();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = label;
+          handleStaffError(err);
+        }
+      });
+      actions.appendChild(btn);
+    };
+
+    if (item.status !== "collected") {
+      addAction("Mark collected", "collect", "Mark this item collected and close open claims?");
+    }
+    if (item.status !== "unclaimed") {
+      addAction("Return to shelf", "return", "Put this item back in the lost & found and reject open claims?");
+    }
+
+    row.append(img, info, actions);
+    box.appendChild(row);
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * wiring
  * ------------------------------------------------------------------ */
 
@@ -824,6 +1318,12 @@ function showView(name) {
     v.classList.toggle("on", v.id === `view-${name}`);
   });
   if (name === "browse") refreshGallery();
+  if (name === "staff") {
+    const unlocked = !!staffPin;
+    el("staffLock").hidden = unlocked;
+    el("staffDesk").hidden = !unlocked;
+    if (unlocked) loadStaff();
+  }
   if (name === "search" && !modelReady && profile.preload) loadModel().catch(() => {});
 }
 
@@ -873,8 +1373,29 @@ el("camModal").addEventListener("click", (e) => {
   if (e.target === el("camModal")) closeCam();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !el("camModal").hidden) closeCam();
+  if (e.key !== "Escape") return;
+  if (!el("camModal").hidden) closeCam();
+  if (!el("claimModal").hidden) closeClaim();
 });
+
+/* claim sheet + tracker */
+el("claimSubmit").addEventListener("click", submitClaim);
+el("claimClose").addEventListener("click", closeClaim);
+el("claimDone").addEventListener("click", closeClaim);
+el("claimModal").addEventListener("click", (e) => {
+  if (e.target === el("claimModal")) closeClaim();
+});
+el("trackBtn").addEventListener("click", trackClaim);
+el("trackCode").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") trackClaim();
+});
+
+/* staff desk */
+el("staffUnlock").addEventListener("click", unlockStaff);
+el("staffPin").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") unlockStaff();
+});
+el("staffLockBtn").addEventListener("click", lockStaff);
 
 /* save */
 el("save").addEventListener("click", submitItem);

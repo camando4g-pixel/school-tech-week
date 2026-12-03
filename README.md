@@ -11,9 +11,10 @@ This branch (`FOUNDIT`) contains only FoundIt and publishes the app at the site 
 ## How it works
 
 1. **Add** a photo. MobileCLIP (on-device) turns it into a 512-number fingerprint and guesses the object (`water bottle 38%`, `sports bottle 35%`, `flask 27%`). You can correct the label with one tap.
-2. The photo goes to Supabase Storage, the fingerprint to a Postgres `vector(512)` column.
+2. Pick **where it was found** and the **drop-off point** (Admin office, Front desk, Library desk, Security office, Staff room). The photo goes to Supabase Storage, the fingerprint to a Postgres `vector(512)` column.
 3. **Search** with a photo. Cosine similarity search (`match_foundit`) ranks everything handed in.
-4. **That's mine** claims the item and gives you a 4-character claim code for the office.
+4. **That's mine** opens a claim form: name, contact, and a detail only the owner would know. The owner gets a 6-character reference to bring to the office — the reference alone cannot collect the item.
+5. **Staff → Staff desk** (PIN) shows every claim with the item photo, the drop-off point, the claimant's contact and their proof. Staff press **Verify**, then **Mark collected** when the person arrives with ID. The item leaves search and the other claims on it close automatically.
 
 ### Model & download
 
@@ -43,6 +44,24 @@ The tier is shown in the header and adjusts automatically — no setting to pick
 - The photo picker also opens the native camera on phones.
 - Camera requires **HTTPS** (or `localhost`). Netlify gives you HTTPS automatically.
 
+### Claims & the staff desk
+
+The owner never changes an item's status directly. They file a claim with:
+
+- their name and a phone/email,
+- a description of a detail staff can check (sticker, scratch, contents),
+- the generated **claim reference**.
+
+The **Staff** tab asks for a PIN (server-checked with `staff_check_pin`, not stored in the browser code). The desk shows pending claims with the item photo, office item code, drop-off point, claimant details and proof. From there staff can **Verify**, **Hand over**, **Mark collected** or **Not theirs**. Collecting an item closes every other claim on it. A **Track a claim** box on the Search tab lets an owner check a reference without exposing other people's claims.
+
+The default PIN is **`2468`**. Change it once, in Supabase → SQL Editor:
+
+```sql
+select public.set_staff_pin('your-new-pin');
+```
+
+`set_staff_pin` is not granted to the public API, so it only works from the SQL editor. The staff functions and the claims/settings tables are otherwise closed to the anon key; the claims table is never readable from the browser.
+
 ---
 
 ## Run locally
@@ -68,7 +87,7 @@ The project URL and publishable key are in `config.js`, and the database is live
 
 The publishable key is public by design. **Never** put the `service_role` / secret key in the frontend or the repo.
 
-> If the table was created before the `label / category / color / claim_code` columns, just re-run `supabase/schema.sql` — every statement is idempotent.
+> If your database predates `label / category / color / claim_code / dropoff`, or you are adding the claim flow, re-run `supabase/schema.sql` — every statement is idempotent. It creates `foundit_claims`, `foundit_settings`, the staff/search RPCs and the staff PIN, and closes claims to the anon key.
 
 ---
 
@@ -95,8 +114,8 @@ Drag this folder onto <https://app.netlify.com/drop>. This works, but Netlify wa
 ## Repo map
 
 ```
-index.html               app shell
-app.js                   model, auto-ID, search, claim, camera
+index.html               app shell + claim sheet + staff desk
+app.js                   model, auto-ID, search, claims, staff, camera
 device.js                adaptive tier detection
 style.css                3-colour UI (ink / surface / lime)
 config.js                Supabase URL + publishable key
@@ -107,7 +126,7 @@ ort/…                    ONNX Runtime WASM
 sw.js                    offline shell + model cache
 manifest.webmanifest     installable PWA
 netlify.toml             static deploy + cache headers
-supabase/schema.sql      table, vector index, RPC, RLS, grants, bucket
+supabase/schema.sql      items, claims, staff PIN, RPCs, RLS, grants, bucket
 tools/generate-labels.html  one-off script that regenerated labels.json
 ```
 
