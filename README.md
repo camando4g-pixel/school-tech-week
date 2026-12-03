@@ -1,41 +1,33 @@
-# School Tech Week
+# FoundIt — School Lost & Found
 
-Three browser demos, one repo, no paid APIs.
+Photo-search your school's lost and found. Everything runs in the browser: MobileCLIP turns a photo into a fingerprint, Supabase stores it, and a photo search ranks the items handed in.
 
-| Folder | Project | What it does | Backend |
-|---|---|---|---|
-| `foundit/` | **FoundIt** | Photo-search the school lost & found + auto-identifies 149 object types | Supabase (shared) |
-| `mistakedeck/` | **MistakeDeck** | Wrong answers on a forgetting curve (SM-2) | localStorage |
-| `focustrace/` | **FocusTrace** | Webcam focus session tracker | none — runs on-device |
+[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/camando4g-pixel/school-tech-week&branch=FOUNDIT)
 
-Open `index.html` for the hub page.
-
-[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/camando4g-pixel/school-tech-week)
-
-One click does the whole deploy: Netlify clones this repo, reads `netlify.toml`, and publishes the root as a static site. No build command, no environment variables, no Supabase setup — the project URL and publishable key are already in `foundit/config.js`.
+This branch (`FOUNDIT`) contains only FoundIt and publishes the app at the site root. The `main` branch also holds the MistakeDeck and FocusTrace demos.
 
 ---
 
-## FoundIt — how it works
+## How it works
 
-1. **Add** a photo → MobileCLIP (on-device) turns it into a 512-number fingerprint and guesses the object (`water bottle · 38%`, `sports bottle · 35%`, `flask · 27%`). You can correct the label with one tap.
+1. **Add** a photo. MobileCLIP (on-device) turns it into a 512-number fingerprint and guesses the object (`water bottle 38%`, `sports bottle 35%`, `flask 27%`). You can correct the label with one tap.
 2. The photo goes to Supabase Storage, the fingerprint to a Postgres `vector(512)` column.
-3. **Search** with a photo → cosine similarity search (`match_foundit`) ranks everything handed in.
-4. **That's mine** → item is claimed and you get a 4-character claim code for the office.
+3. **Search** with a photo. Cosine similarity search (`match_foundit`) ranks everything handed in.
+4. **That's mine** claims the item and gives you a 4-character claim code for the office.
 
 ### Model & download
 
-- Vision model: **MobileCLIP-S0 fp16, 21.8 MB** (`foundit/models/`, vendored — no HuggingFace download at runtime).
-- Runtime: ONNX Runtime WASM (`foundit/ort/`, vendored).
-- Labels: 149 object types × 3 prompt templates, precomputed once into `foundit/labels.json` (634 KB).
+- Vision model: **MobileCLIP-S0 fp16, 21.8 MB** (`models/`, vendored — no HuggingFace download at runtime).
+- Runtime: ONNX Runtime WASM (`ort/`, vendored).
+- Labels: 149 object types × 3 prompt templates, precomputed once into `labels.json` (634 KB).
 - First visit starts the model download as soon as the page loads (mid/high tier), and the service worker + immutable cache headers make every later visit **0 MB** for the model.
-- The ONNX runtime is 21 MB raw but Netlify serves it Brotli-compressed (~4 MB). The fp16 vision model is 22 MB and barely compresses, which is why it is cached hard instead of shrunk further — int8/q8 quantisation destroys the CLIP alignment (a bottle turns into “house keys”).
+- The ONNX runtime is 21 MB raw but Netlify serves it Brotli-compressed (~4 MB). The fp16 vision model is 22 MB and barely compresses, which is why it is cached hard instead of shrunk further — int8/q8 quantisation destroys the CLIP alignment (a bottle turns into "house keys").
 
 > Why fp16 and not int8? The quantized MobileCLIP vision encoder loses alignment with the text space (it labelled a bottle "house keys"). fp16 is identical in accuracy to fp32 at half the size.
 
 ### Adaptive device tiers
 
-`foundit/device.js` reads CPU cores, device memory, network type, Save-Data and WebGPU, then sets `low / mid / high`:
+`device.js` reads CPU cores, device memory, network type, Save-Data and WebGPU, then sets `low / mid / high`:
 
 | Tier | Behaviour |
 |---|---|
@@ -65,12 +57,14 @@ Then open <http://localhost:8080>.
 
 ---
 
-## FoundIt + Supabase (5 min, already done for this repo)
+## Supabase (already configured)
+
+The project URL and publishable key are in `config.js`, and the database is live. To rebuild it from scratch:
 
 1. Create a free project at <https://supabase.com>.
 2. **SQL Editor** → paste `supabase/schema.sql` → **Run**.
 3. **Project Settings → API** → copy the **Project URL** and **publishable / anon key**.
-4. Paste them into `foundit/config.js`.
+4. Paste them into `config.js`.
 
 The publishable key is public by design. **Never** put the `service_role` / secret key in the frontend or the repo.
 
@@ -80,46 +74,43 @@ The publishable key is public by design. **Never** put the `service_role` / secr
 
 ## Deploy to Netlify
 
-The repo is a plain static site — no build step, no env vars, no functions.
+The branch is a plain static site — no build step, no env vars, no functions.
 
 **Option A — one-click deploy (recommended)**
 
-Click the **Deploy to Netlify** button at the top of this README. Netlify clones the repo, applies `netlify.toml`, and publishes it. HTTPS, caching headers and the service worker are all automatic.
+Click the **Deploy to Netlify** button at the top of this README. It clones this repo, uses the `FOUNDIT` branch, applies `netlify.toml`, and publishes the app at the site root. HTTPS, caching headers and the service worker are automatic.
 
 **Option B — connect GitHub manually**
 
-Netlify → **Add new site → Import an existing project** → pick this repo. Leave the build command empty and the publish directory as `.` (both already set in `netlify.toml`).
+Netlify → **Add new site → Import an existing project** → pick this repo → choose the **`FOUNDIT`** branch as the production branch. Leave the build command empty and the publish directory as `.` (both already set in `netlify.toml`).
 
 **Option C — drag & drop**
 
-Drag the repo folder onto <https://app.netlify.com/drop>. This works, but Netlify warns that files over 10 MB can stall a browser upload, and the vision model is 22 MB. If the drag-and-drop deploy hangs, use Option A instead. Exclude `.git` if you use this route.
+Drag this folder onto <https://app.netlify.com/drop>. This works, but Netlify warns that files over 10 MB can stall a browser upload, and the vision model is 22 MB. If the drag-and-drop deploy hangs, use Option A instead. Exclude `.git` if you use this route.
 
-`netlify.toml` sets long-lived immutable caching for `/foundit/models/*` and `/foundit/ort/*`, and revalidation for app code so updates land immediately. Netlify automatically Brotli-compresses the 21 MB ONNX WASM runtime on the wire; the model itself is already fp16 and does not compress much.
+`netlify.toml` sets long-lived immutable caching for `/models/*` and `/ort/*`, and revalidation for app code so updates land immediately. Netlify automatically Brotli-compresses the 21 MB ONNX WASM runtime on the wire; the model itself is already fp16 and does not compress much.
 
 ---
 
 ## Repo map
 
 ```
-index.html                 hub page
-netlify.toml               static deploy + cache headers
-shared/app.css             shared styling for MistakeDeck / FocusTrace
-foundit/
-  index.html               app shell
-  app.js                   model, auto-ID, search, claim, webcam
-  device.js                adaptive tier detection
-  style.css                3-colour UI (ink / surface / lime)
-  config.js                Supabase URL + publishable key
-  labels.json              149 precomputed label embeddings
-  vendor/                  transformers.js + supabase-js (no CDN at runtime)
-  models/…/vision_model_fp16.onnx
-  ort/…                    ONNX Runtime WASM
-  sw.js                    offline shell + model cache
-  manifest.webmanifest     installable PWA
-supabase/schema.sql        table, vector index, RPC, RLS, grants, bucket
-tools/generate-labels.html one-off script that regenerated labels.json
+index.html               app shell
+app.js                   model, auto-ID, search, claim, webcam
+device.js                adaptive tier detection
+style.css                3-colour UI (ink / surface / lime)
+config.js                Supabase URL + publishable key
+labels.json              149 precomputed label embeddings
+vendor/                  transformers.js + supabase-js (no CDN at runtime)
+models/…/vision_model_fp16.onnx
+ort/…                    ONNX Runtime WASM
+sw.js                    offline shell + model cache
+manifest.webmanifest     installable PWA
+netlify.toml             static deploy + cache headers
+supabase/schema.sql      table, vector index, RPC, RLS, grants, bucket
+tools/generate-labels.html  one-off script that regenerated labels.json
 ```
 
 ## Regenerating labels
 
-`tools/generate-labels.html` (serve the repo, open it in a browser) downloads the MobileCLIP text encoder once, embeds every label, and downloads a fresh `labels.json`. Replace `foundit/labels.json` with it, then bump the version query (`labels.json?v=1`) in `foundit/app.js` and the `SHELL` list in `foundit/sw.js` so browsers and the service worker fetch the new file.
+`tools/generate-labels.html` (serve the repo, open it in a browser) downloads the MobileCLIP text encoder once, embeds every label, and downloads a fresh `labels.json`. Replace `labels.json` with it, then bump the version query (`labels.json?v=1`) in `app.js` and the `SHELL` list in `sw.js` so browsers and the service worker fetch the new file.

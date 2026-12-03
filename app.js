@@ -828,4 +828,4 @@ if (profile.preload) {
 }
 
 if (sb) refreshGallery(true);
-else setText("searchStatus", "Add your Supabase URL + key in foundit/config.js", true);
+else setText("searchStatus", "Add your Supabase URL + key in config.js", true);

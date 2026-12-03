@@ -1,75 +1,91 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-tier="mid" data-motion="full">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0e0e10">
-<title>School Tech Week</title>
-<link rel="stylesheet" href="./shared/app.css">
-<style>
-  body { background: #0e0e10; }
-  .wrap { max-width: 1000px; margin: 0 auto; padding: clamp(20px, 4vw, 40px); }
-  .hero { padding: 6vh 0 4vh; }
-  .kicker {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: .7rem; letter-spacing: .16em; text-transform: uppercase;
-    color: #8b8c93; margin-bottom: 18px;
-  }
-  .kicker i { width: 9px; height: 9px; border-radius: 3px; background: #d4ff3f; display: block; }
-  .hero h1 {
-    font-size: clamp(2.4rem, 8vw, 4.2rem);
-    line-height: .98; letter-spacing: -.05em; margin: 0 0 14px; font-weight: 800;
-  }
-  .hero h1 em { font-style: normal; color: #d4ff3f; }
-  .hero p { color: #8b8c93; margin: 0; max-width: 46ch; line-height: 1.5; font-size: 1rem; }
-  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; padding: 0 0 40px; }
-  a.app {
-    display: flex; flex-direction: column; gap: 8px;
-    background: #191a1d; border: 1px solid #2a2b30; border-radius: 18px;
-    padding: 22px; text-decoration: none; color: #f4f4ef;
-    transition: border-color .15s, transform .15s;
-  }
-  a.app:hover { border-color: #d4ff3f; transform: translateY(-3px); }
-  a.app h2 { margin: 6px 0 0; font-size: 1.25rem; letter-spacing: -.02em; }
-  a.app p { margin: 0; color: #8b8c93; font-size: .9rem; line-height: 1.5; }
-  a.app .go { margin-top: auto; padding-top: 14px; color: #d4ff3f; font-size: .82rem; font-weight: 700; }
-  .tag {
-    align-self: flex-start; font-size: .64rem; font-weight: 700;
-    letter-spacing: .1em; text-transform: uppercase; color: #d4ff3f;
-    border: 1px solid rgba(212,255,63,.35); border-radius: 999px; padding: 4px 9px;
-  }
-  footer { color: #6f7078; font-size: .78rem; padding: 0 0 40px; }
-  footer a { color: #8b8c93; }
-</style>
+<meta name="description" content="Photo-search your school's lost and found.">
+<title>FoundIt — Lost &amp; Found</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<div class="wrap">
-  <div class="hero">
-    <div class="kicker"><i></i>School Tech Week · live demos</div>
-    <h1>Three tools.<br>Zero <em>sign-ups.</em></h1>
-    <p>Everything runs in the browser. No paid APIs, no accounts, no installs. Pick one and try it.</p>
+<header class="top">
+  <a class="brand" href="./"><span class="dot"></span>FoundIt</a>
+  <span class="tier" id="tier">auto</span>
+</header>
+
+<nav class="seg" id="seg" aria-label="Sections">
+  <button data-view="search" class="on">Search</button>
+  <button data-view="add">Add</button>
+  <button data-view="browse">Browse</button>
+</nav>
+
+<div class="modelbar" id="modelbar" hidden><i id="modelbarFill"></i></div>
+
+<main>
+  <section id="view-search" class="view on">
+    <div class="hero">
+      <h1>Lost something?</h1>
+      <p>Snap it. We'll check everything handed in.</p>
+    </div>
+    <label class="drop" id="searchDrop">
+      <input type="file" id="searchFile" accept="image/*">
+      <span class="drop-icon">◎</span>
+      <strong>Take a photo</strong>
+      <span>or drop an image here</span>
+    </label>
+    <button class="ghost" id="searchCam" type="button">Use webcam</button>
+    <div class="status" id="searchStatus"></div>
+    <div class="grid" id="results"></div>
+  </section>
+
+  <section id="view-add" class="view">
+    <div class="hero">
+      <h1>Found something?</h1>
+      <p>Photograph it. We'll label it for you.</p>
+    </div>
+    <label class="drop" id="addDrop">
+      <input type="file" id="addFile" accept="image/*">
+      <span class="drop-icon">＋</span>
+      <strong>Add a photo</strong>
+      <span>or drop an image here</span>
+    </label>
+    <button class="ghost" id="addCam" type="button">Use webcam</button>
+    <div class="status" id="addStatus"></div>
+
+    <div class="preview" id="previewWrap" hidden>
+      <img id="preview" alt="Selected item">
+      <div class="chips" id="labelChips"></div>
+      <input type="text" id="customLabel" placeholder="Item name" hidden>
+      <input type="text" id="note" placeholder="Note (optional)">
+      <input type="text" id="loc" placeholder="Where found?">
+      <button class="primary" id="save" type="button">Save to lost &amp; found</button>
+    </div>
+  </section>
+
+  <section id="view-browse" class="view">
+    <div class="filters" id="filters"></div>
+    <div class="grid" id="gallery"></div>
+  </section>
+</main>
+
+<div class="modal" id="camModal" hidden>
+  <div class="modal-inner">
+    <video id="cam" playsinline muted></video>
+    <div class="modal-actions">
+      <button class="ghost" id="camCancel" type="button">Cancel</button>
+      <button class="primary" id="camShot" type="button">Capture</button>
+    </div>
   </div>
-  <div class="apps">
-    <a class="app" href="./foundit/">
-      <span class="tag">Flagship · Supabase</span>
-      <h2>FoundIt</h2>
-      <p>Snap what you lost and it searches the whole school lost &amp; found by how the item looks. Auto-names 149 object types and hands you a claim code.</p>
-      <span class="go">Open FoundIt →</span>
-    </a>
-    <a class="app" href="./mistakedeck/">
-      <span class="tag">Spaced repetition</span>
-      <h2>MistakeDeck</h2>
-      <p>Your wrong answers, resurfaced right before you'd forget them. SM-2 scheduling, saved on your own device.</p>
-      <span class="go">Open MistakeDeck →</span>
-    </a>
-    <a class="app" href="./focustrace/">
-      <span class="tag">MediaPipe · on-device</span>
-      <h2>FocusTrace</h2>
-      <p>See where your focus actually died. Webcam-only, processed locally, nothing uploaded or recorded.</p>
-      <span class="go">Open FocusTrace →</span>
-    </a>
-  </div>
-  <footer>Built for school tech week · <a href="https://github.com/camando4g-pixel/school-tech-week">source on GitHub</a></footer>
 </div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="./vendor/supabase.js"></script>
+<script src="./config.js"></script>
+<script type="module" src="./app.js?v=20"></script>
 </body>
 </html>

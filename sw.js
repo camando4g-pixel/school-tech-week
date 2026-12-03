@@ -38,7 +38,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-const isAsset = (url) => /\/foundit\/(models|ort)\//.test(url.pathname);
+const isAsset = (url) => /\/(models|ort)\//.test(url.pathname);
 const HEAVY = /\.(json|png|jpe?g|webp|svg|woff2?)$/i;
 
 async function cacheFirst(request, cacheName) {
