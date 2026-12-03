@@ -101,7 +101,7 @@ async function loadModel() {
 
 async function loadLabels() {
   if (!labelsPromise) {
-    labelsPromise = fetch("./labels.json")
+    labelsPromise = fetch("./labels.json?v=1")
       .then((r) => {
         if (!r.ok) throw new Error("labels.json missing");
         return r.json();
@@ -815,24 +815,16 @@ const swReady = (async () => {
     await navigator.serviceWorker.register("./sw.js");
     await Promise.race([
       navigator.serviceWorker.ready,
-      new Promise((r) => setTimeout(r, 4000)),
+      new Promise((r) => setTimeout(r, 2500)),
     ]);
-    if (!navigator.serviceWorker.controller) {
-      await Promise.race([
-        new Promise((r) =>
-          navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })
-        ),
-        new Promise((r) => setTimeout(r, 2500)),
-      ]);
-    }
   } catch { /* offline support is optional */ }
 })();
 
-/* preload the model on capable devices, after first paint + SW control */
+/* preload the model immediately on capable devices so the first photo is fast */
 if (profile.preload) {
   const start = () => swReady.then(() => loadModel()).catch(() => {});
-  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 3000 });
-  else setTimeout(start, 1400);
+  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 700 });
+  else setTimeout(start, 250);
 }
 
 if (sb) refreshGallery(true);

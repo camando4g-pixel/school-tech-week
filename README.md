@@ -10,6 +10,10 @@ Three browser demos, one repo, no paid APIs.
 
 Open `index.html` for the hub page.
 
+[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/camando4g-pixel/school-tech-week)
+
+One click does the whole deploy: Netlify clones this repo, reads `netlify.toml`, and publishes the root as a static site. No build command, no environment variables, no Supabase setup — the project URL and publishable key are already in `foundit/config.js`.
+
 ---
 
 ## FoundIt — how it works
@@ -24,7 +28,8 @@ Open `index.html` for the hub page.
 - Vision model: **MobileCLIP-S0 fp16, 21.8 MB** (`foundit/models/`, vendored — no HuggingFace download at runtime).
 - Runtime: ONNX Runtime WASM (`foundit/ort/`, vendored).
 - Labels: 149 object types × 3 prompt templates, precomputed once into `foundit/labels.json` (634 KB).
-- First visit downloads the model once; the service worker + immutable cache headers make every later visit **0 MB**.
+- First visit starts the model download as soon as the page loads (mid/high tier), and the service worker + immutable cache headers make every later visit **0 MB** for the model.
+- The ONNX runtime is 21 MB raw but Netlify serves it Brotli-compressed (~4 MB). The fp16 vision model is 22 MB and barely compresses, which is why it is cached hard instead of shrunk further — int8/q8 quantisation destroys the CLIP alignment (a bottle turns into “house keys”).
 
 > Why fp16 and not int8? The quantized MobileCLIP vision encoder loses alignment with the text space (it labelled a bottle "house keys"). fp16 is identical in accuracy to fp32 at half the size.
 
@@ -75,19 +80,21 @@ The publishable key is public by design. **Never** put the `service_role` / secr
 
 ## Deploy to Netlify
 
-The repo is a plain static site — no build step.
+The repo is a plain static site — no build step, no env vars, no functions.
 
-**Option A — connect GitHub (recommended)**
+**Option A — one-click deploy (recommended)**
 
-1. Netlify → **Add new site → Import an existing project** → pick this repo.
-2. Build command: leave empty. Publish directory: `.` (already set in `netlify.toml`).
-3. Deploy. HTTPS and caching headers are applied automatically.
+Click the **Deploy to Netlify** button at the top of this README. Netlify clones the repo, applies `netlify.toml`, and publishes it. HTTPS, caching headers and the service worker are all automatic.
 
-**Option B — drag & drop**
+**Option B — connect GitHub manually**
 
-Drag the repo folder onto <https://app.netlify.com/drop>.
+Netlify → **Add new site → Import an existing project** → pick this repo. Leave the build command empty and the publish directory as `.` (both already set in `netlify.toml`).
 
-`netlify.toml` sets long-lived immutable caching for `/foundit/models/*` and `/foundit/ort/*`, and revalidation for app code so updates land immediately.
+**Option C — drag & drop**
+
+Drag the repo folder onto <https://app.netlify.com/drop>. This works, but Netlify warns that files over 10 MB can stall a browser upload, and the vision model is 22 MB. If the drag-and-drop deploy hangs, use Option A instead. Exclude `.git` if you use this route.
+
+`netlify.toml` sets long-lived immutable caching for `/foundit/models/*` and `/foundit/ort/*`, and revalidation for app code so updates land immediately. Netlify automatically Brotli-compresses the 21 MB ONNX WASM runtime on the wire; the model itself is already fp16 and does not compress much.
 
 ---
 
@@ -115,4 +122,4 @@ tools/generate-labels.html one-off script that regenerated labels.json
 
 ## Regenerating labels
 
-`tools/generate-labels.html` (serve the repo, open it in a browser) downloads the MobileCLIP text encoder once, embeds every label, and downloads a fresh `labels.json`. Replace `foundit/labels.json` with it and bump the service-worker cache name in `foundit/sw.js`.
+`tools/generate-labels.html` (serve the repo, open it in a browser) downloads the MobileCLIP text encoder once, embeds every label, and downloads a fresh `labels.json`. Replace `foundit/labels.json` with it, then bump the version query (`labels.json?v=1`) in `foundit/app.js` and the `SHELL` list in `foundit/sw.js` so browsers and the service worker fetch the new file.
