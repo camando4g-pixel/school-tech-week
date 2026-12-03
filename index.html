@@ -37,7 +37,7 @@
       <strong>Take a photo</strong>
       <span>or drop an image here</span>
     </label>
-    <button class="ghost" id="searchCam" type="button">Use webcam</button>
+    <button class="ghost" id="searchCam" type="button">Use camera</button>
     <div class="status" id="searchStatus"></div>
     <div class="grid" id="results"></div>
   </section>
@@ -53,7 +53,7 @@
       <strong>Add a photo</strong>
       <span>or drop an image here</span>
     </label>
-    <button class="ghost" id="addCam" type="button">Use webcam</button>
+    <button class="ghost" id="addCam" type="button">Use camera</button>
     <div class="status" id="addStatus"></div>
 
     <div class="preview" id="previewWrap" hidden>
@@ -77,6 +77,7 @@
     <video id="cam" playsinline muted></video>
     <div class="modal-actions">
       <button class="ghost" id="camCancel" type="button">Cancel</button>
+      <button class="ghost" id="camSwitch" type="button" hidden>Switch camera</button>
       <button class="primary" id="camShot" type="button">Capture</button>
     </div>
   </div>
@@ -86,6 +87,6 @@
 
 <script src="./vendor/supabase.js"></script>
 <script src="./config.js"></script>
-<script type="module" src="./app.js?v=20"></script>
+<script type="module" src="./app.js?v=21"></script>
 </body>
 </html>

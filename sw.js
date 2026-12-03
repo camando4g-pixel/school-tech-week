@@ -1,4 +1,4 @@
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL_CACHE = `foundit-shell-${VERSION}`;
 const ASSET_CACHE = "foundit-assets-v1"; // model + wasm: immutable, kept across app updates
 
@@ -6,7 +6,7 @@ const SHELL = [
   "./",
   "./index.html",
   "./style.css",
-  "./app.js?v=20",
+  "./app.js?v=21",
   "./device.js",
   "./config.js",
   "./vendor/supabase.js",

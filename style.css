@@ -299,9 +299,10 @@ input[hidden] { display: none; }
 .modal[hidden] { display: none; }
 .modal-inner { width: min(560px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
 .modal video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #000; display: block; }
-.modal-actions { display: flex; gap: 10px; padding: 12px; }
-.modal-actions .primary { margin: 0; flex: 1; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; }
+.modal-actions .primary { margin: 0; flex: 1 1 120px; }
 .modal-actions .ghost { margin: 0; }
+.modal video.mirror { transform: scaleX(-1); }
 
 /* toast */
 .toast {

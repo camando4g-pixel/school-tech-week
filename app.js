@@ -402,14 +402,69 @@ function makeCard(item, { score = null, onClaim = null } = {}) {
 }
 
 /* ------------------------------------------------------------------ *
- * webcam
+ * camera
  * ------------------------------------------------------------------ */
 
 let stream = null;
 let camTarget = "add";
+let camFacing = "environment";
+let camSwitching = false;
+let camSession = 0;
+
+const handheld = profile.handheld;
 
 function camSupported() {
   return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+}
+
+function stopStream() {
+  if (stream) {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+  el("cam").srcObject = null;
+}
+
+async function startStream(facing, session) {
+  stopStream();
+
+  const video = { width: { ideal: 1280 }, height: { ideal: 960 } };
+  if (handheld) video.facingMode = { ideal: facing };
+
+  const next = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+
+  // The modal was closed (or reopened) while the camera was starting.
+  if (session !== camSession) {
+    next.getTracks().forEach((t) => t.stop());
+    return false;
+  }
+
+  stream = next;
+
+  const elVideo = el("cam");
+  elVideo.srcObject = next;
+  elVideo.classList.toggle("mirror", handheld && facing === "user");
+  await elVideo.play();
+  if (session !== camSession) return false;
+  camFacing = facing;
+  return true;
+}
+
+async function updateCamSwitch() {
+  const btn = el("camSwitch");
+  if (!handheld) {
+    btn.hidden = true;
+    return;
+  }
+
+  btn.hidden = false;
+  btn.textContent = camFacing === "environment" ? "Switch to front" : "Switch to back";
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices?.();
+    const cams = (devices || []).filter((d) => d.kind === "videoinput");
+    if (cams.length === 1) btn.hidden = true; // single-camera phone
+  } catch { /* keep the switch visible if enumeration is unavailable */ }
 }
 
 async function openCam(target) {
@@ -418,21 +473,15 @@ async function openCam(target) {
     return;
   }
   camTarget = target;
+  camFacing = "environment";
+  const session = ++camSession;
   el("camModal").hidden = false;
 
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 1280 },
-        height: { ideal: 960 },
-      },
-    });
-    const video = el("cam");
-    video.srcObject = stream;
-    await video.play();
+    const started = await startStream(camFacing, session);
+    if (started) updateCamSwitch();
   } catch (err) {
+    if (session !== camSession) return;
     closeCam();
     if (err.name === "NotAllowedError") toast("Camera blocked — allow it in your browser settings.");
     else if (err.name === "NotFoundError") toast("No camera found — use the photo picker.");
@@ -440,12 +489,40 @@ async function openCam(target) {
   }
 }
 
-function closeCam() {
-  if (stream) {
-    stream.getTracks().forEach((t) => t.stop());
-    stream = null;
+async function switchCam() {
+  if (!handheld || camSwitching) return;
+
+  const btn = el("camSwitch");
+  const session = camSession;
+  const previous = camFacing;
+  const next = previous === "environment" ? "user" : "environment";
+
+  camSwitching = true;
+  btn.disabled = true;
+  btn.textContent = "Switching…";
+
+  try {
+    await startStream(next, session);
+  } catch {
+    if (session !== camSession) return;
+    try {
+      await startStream(previous, session);
+      toast("Couldn't switch camera on this device.");
+    } catch {
+      closeCam();
+      toast("Couldn't switch camera on this device.");
+    }
+  } finally {
+    camSwitching = false;
+    btn.disabled = false;
+    if (session === camSession) updateCamSwitch();
   }
-  el("cam").srcObject = null;
+}
+
+function closeCam() {
+  camSession++;
+  stopStream();
+  el("camSwitch").hidden = true;
   el("camModal").hidden = true;
 }
 
@@ -786,10 +863,11 @@ for (const [dropId, handler] of [
   });
 }
 
-/* webcam */
+/* camera */
 el("searchCam").addEventListener("click", () => openCam("search"));
 el("addCam").addEventListener("click", () => openCam("add"));
 el("camCancel").addEventListener("click", closeCam);
+el("camSwitch").addEventListener("click", switchCam);
 el("camShot").addEventListener("click", capturePhoto);
 el("camModal").addEventListener("click", (e) => {
   if (e.target === el("camModal")) closeCam();

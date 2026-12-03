@@ -39,7 +39,7 @@ The tier is shown in the header and adjusts automatically — no setting to pick
 
 ### Camera
 
-- `Use webcam` uses `getUserMedia` with the rear camera preferred, and falls back cleanly if permission is denied or no camera exists.
+- `Use camera` opens the device camera. On phones the rear camera is used first, and **Switch to front / Switch to back** flips between the two. On laptops it uses the default built-in camera and the switch stays hidden.
 - The photo picker also opens the native camera on phones.
 - Camera requires **HTTPS** (or `localhost`). Netlify gives you HTTPS automatically.
 
@@ -96,7 +96,7 @@ Drag this folder onto <https://app.netlify.com/drop>. This works, but Netlify wa
 
 ```
 index.html               app shell
-app.js                   model, auto-ID, search, claim, webcam
+app.js                   model, auto-ID, search, claim, camera
 device.js                adaptive tier detection
 style.css                3-colour UI (ink / surface / lime)
 config.js                Supabase URL + publishable key
