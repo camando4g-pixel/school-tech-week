@@ -1,0 +1,53 @@
+﻿const SHELL = "ft-shell-v1";
+const ASSETS = "ft-assets-v1";
+const SHELL_FILES = [
+  "./", "./index.html", "./style.css", "./app.js", "./tips.js",
+  "./js/state.js", "./js/detector.js", "./js/coach.js", "./js/render.js",
+  "./manifest.webmanifest", "./icon.svg"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(SHELL).then((cache) => cache.addAll(SHELL_FILES)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((k) => ![SHELL, ASSETS].includes(k)).map((k) => caches.delete(k))
+    )).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== location.origin) return;
+
+  const immutable = url.pathname.includes("/models/") || url.pathname.includes("/vendor/") || url.pathname.endsWith(".wasm") || url.pathname.endsWith(".task");
+  if (immutable) {
+    event.respondWith(
+      caches.open(ASSETS).then(async (cache) => {
+        const hit = await cache.match(request);
+        if (hit) return hit;
+        const response = await fetch(request);
+        if (response.ok) cache.put(request, response.clone());
+        return response;
+      })
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.open(SHELL).then(async (cache) => {
+      const hit = await cache.match(request);
+      const network = fetch(request).then((response) => {
+        if (response.ok) cache.put(request, response.clone());
+        return response;
+      }).catch(() => hit);
+      return hit || network;
+    })
+  );
+});

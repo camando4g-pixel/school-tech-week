@@ -2,74 +2,468 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0e0e10">
-<title>School Tech Week</title>
-<link rel="stylesheet" href="./shared/app.css">
-<style>
-  body { background: #0e0e10; }
-  .wrap { max-width: 1000px; margin: 0 auto; padding: clamp(20px, 4vw, 40px); }
-  .hero { padding: 6vh 0 4vh; }
-  .kicker {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: .7rem; letter-spacing: .16em; text-transform: uppercase;
-    color: #8b8c93; margin-bottom: 18px;
-  }
-  .kicker i { width: 9px; height: 9px; border-radius: 3px; background: #d4ff3f; display: block; }
-  .hero h1 {
-    font-size: clamp(2.4rem, 8vw, 4.2rem);
-    line-height: .98; letter-spacing: -.05em; margin: 0 0 14px; font-weight: 800;
-  }
-  .hero h1 em { font-style: normal; color: #d4ff3f; }
-  .hero p { color: #8b8c93; margin: 0; max-width: 46ch; line-height: 1.5; font-size: 1rem; }
-  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; padding: 0 0 40px; }
-  a.app {
-    display: flex; flex-direction: column; gap: 8px;
-    background: #191a1d; border: 1px solid #2a2b30; border-radius: 18px;
-    padding: 22px; text-decoration: none; color: #f4f4ef;
-    transition: border-color .15s, transform .15s;
-  }
-  a.app:hover { border-color: #d4ff3f; transform: translateY(-3px); }
-  a.app h2 { margin: 6px 0 0; font-size: 1.25rem; letter-spacing: -.02em; }
-  a.app p { margin: 0; color: #8b8c93; font-size: .9rem; line-height: 1.5; }
-  a.app .go { margin-top: auto; padding-top: 14px; color: #d4ff3f; font-size: .82rem; font-weight: 700; }
-  .tag {
-    align-self: flex-start; font-size: .64rem; font-weight: 700;
-    letter-spacing: .1em; text-transform: uppercase; color: #d4ff3f;
-    border: 1px solid rgba(212,255,63,.35); border-radius: 999px; padding: 4px 9px;
-  }
-  footer { color: #6f7078; font-size: .78rem; padding: 0 0 40px; }
-  footer a { color: #8b8c93; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<meta name="description" content="FocusTrace is a private, on-device study coach. It notices gaze, blinks, hands, posture and breaks, then gives you practical tips to study better.">
+<title>FocusTrace — private study coach</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<div class="wrap">
-  <div class="hero">
-    <div class="kicker"><i></i>School Tech Week · live demos</div>
-    <h1>Three tools.<br>Zero <em>sign-ups.</em></h1>
-    <p>Everything runs in the browser. No paid APIs, no accounts, no installs. Pick one and try it.</p>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <button class="brand" data-view="session" aria-label="FocusTrace home">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".22"/><path d="M16 5a11 11 0 0 1 10.4 7.4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="16" r="4" fill="currentColor"/></svg>
+    </span>
+    <span class="brand-name">FocusTrace</span>
+  </button>
+  <div class="top-right">
+    <span class="local-chip" title="Camera frames never leave this device">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 3.2 3.5v4.1c0 3.1 2 5.5 4.8 6.8 2.8-1.3 4.8-3.7 4.8-6.8V3.5L8 1.6Z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m5.9 7.8 1.5 1.5 2.9-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Local only
+    </span>
+    <button id="privacyBtn" class="ghost sm">Privacy</button>
   </div>
-  <div class="apps">
-    <a class="app" href="./foundit/">
-      <span class="tag">Flagship · Supabase</span>
-      <h2>FoundIt</h2>
-      <p>Snap what you lost and it searches the whole school lost &amp; found by how the item looks. Auto-names 149 object types and hands you a claim code.</p>
-      <span class="go">Open FoundIt →</span>
-    </a>
-    <a class="app" href="./mistakedeck/">
-      <span class="tag">Spaced repetition</span>
-      <h2>MistakeDeck</h2>
-      <p>Your wrong answers, resurfaced right before you'd forget them. SM-2 scheduling, saved on your own device.</p>
-      <span class="go">Open MistakeDeck →</span>
-    </a>
-    <a class="app" href="./focustrace/">
-      <span class="tag">MediaPipe · on-device</span>
-      <h2>FocusTrace</h2>
-      <p>See where your focus actually died. Webcam-only, processed locally, nothing uploaded or recorded.</p>
-      <span class="go">Open FocusTrace →</span>
-    </a>
+</header>
+
+<nav class="tabs" id="nav" aria-label="Sections">
+  <button data-view="session" class="active" aria-current="page">Session</button>
+  <button data-view="insights">Insights</button>
+  <button data-view="tips">Tips</button>
+  <button data-view="history">History</button>
+  <button data-view="settings">Settings</button>
+</nav>
+
+<main id="main">
+
+  <!-- ══════════════ SESSION ══════════════ -->
+  <section id="view-session" class="view active" aria-labelledby="sessionTitle">
+
+    <div id="idlePanel" class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">On-device study coach</p>
+        <h1 id="sessionTitle">See where your attention actually goes.</h1>
+        <p class="lede">FocusTrace reads gaze, blinks, hand-to-face touches, posture and breaks from your webcam. It stores only numbers and events — never video, never audio, never to a server.</p>
+        <div class="cta-row">
+          <button id="startBtn" class="primary lg">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4.8v10.4L16 10 7 4.8Z" fill="currentColor"/></svg>
+            Start focus session
+          </button>
+          <button id="demoBtn" class="ghost lg">Try a demo</button>
+        </div>
+        <div class="goal-row">
+          <label class="field inline">
+            <span>Session goal</span>
+            <select id="goalSel">
+              <option value="0">Open-ended</option>
+              <option value="15">15 minutes</option>
+              <option value="25" selected>25 minutes</option>
+              <option value="45">45 minutes</option>
+              <option value="60">60 minutes</option>
+            </select>
+          </label>
+          <span class="goal-note">A goal is a target, not a cutoff.</span>
+        </div>
+        <ul class="proof-list">
+          <li><b>Private by design</b><span>Everything is saved in this browser only.</span></li>
+          <li><b>Honest signals</b><span>It detects behaviour, not thoughts. You stay in charge.</span></li>
+          <li><b>Built for real study</b><span>160 tips matched to what the session actually showed.</span></li>
+        </ul>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="demo-card">
+          <div class="demo-head"><span>Live focus</span><em>example</em></div>
+          <div class="demo-ring">
+            <svg viewBox="0 0 120 120">
+              <circle cx="60" cy="60" r="50" class="ring-bg"/>
+              <circle cx="60" cy="60" r="50" class="ring-fg" stroke-dasharray="314" stroke-dashoffset="53"/>
+            </svg>
+            <div class="demo-score"><b>83</b><span>focus score</span></div>
+          </div>
+          <div class="demo-metrics">
+            <div><span>Gaze</span><b>On screen</b></div>
+            <div><span>Posture</span><b class="warn">Slight slouch</b></div>
+            <div><span>Break in</span><b>12:40</b></div>
+            <div><span>Blink rate</span><b>14 / min</b></div>
+          </div>
+          <div class="demo-timeline"><i class="s-focus" style="width:46%"></i><i class="s-dist" style="width:14%"></i><i class="s-focus" style="width:26%"></i><i class="s-drowsy" style="width:8%"></i><i class="s-focus" style="width:6%"></i></div>
+        </div>
+        <div class="float-tip">
+          <span class="dot"></span>
+          <p>You looked away 6 times in 5 minutes. Try the 20-20-20 rule.</p>
+        </div>
+      </div>
+    </div>
+
+    <div id="livePanel" class="live" hidden>
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <video id="cam" playsinline muted autoplay></video>
+          <canvas id="overlay" aria-hidden="true"></canvas>
+          <div class="stage-top">
+            <span id="liveState" class="pill state-focus">Focused</span>
+            <span id="modelState" class="stage-note">Loading camera…</span>
+          </div>
+          <div class="stage-bottom">
+            <div class="timer" id="timer">00:00</div>
+            <div class="goalbar" id="goalbar"><i id="goalFill"></i></div>
+            <div class="goal-caption" id="goalCaption">Open-ended session</div>
+          </div>
+        </div>
+        <div class="stage-controls">
+          <button id="pauseBtn" class="ghost">Pause</button>
+          <button id="stopBtn" class="danger">End session</button>
+          <span id="camHint" class="hint"></span>
+        </div>
+      </div>
+
+      <aside class="live-side">
+        <div class="score-card">
+          <div class="score-ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="52" class="ring-bg"/>
+              <circle id="scoreArc" cx="60" cy="60" r="52" class="ring-fg" stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
+            </svg>
+            <div class="score-mid"><b id="scoreVal">--</b><span>focus score</span></div>
+          </div>
+          <p id="coachLine" class="coach" aria-live="polite">Settle in. I’ll stay quiet unless something needs attention.</p>
+        </div>
+
+        <div class="metric-grid">
+          <div class="metric" id="mGaze"><span>Gaze</span><b>—</b><em>waiting</em></div>
+          <div class="metric" id="mEyes"><span>Eyes</span><b>—</b><em>waiting</em></div>
+          <div class="metric" id="mHands"><span>Hands</span><b>—</b><em>waiting</em></div>
+          <div class="metric" id="mPosture"><span>Posture</span><b>—</b><em>waiting</em></div>
+          <div class="metric" id="mTab"><span>Tab</span><b>Visible</b><em>no switches</em></div>
+          <div class="metric" id="mLight"><span>Light</span><b>—</b><em>checking</em></div>
+        </div>
+
+        <div class="timeline-wrap">
+          <div class="timeline-head"><span>Session timeline</span><em>last 10 minutes</em></div>
+          <div id="timeline" class="timeline" role="img" aria-label="Session timeline"></div>
+          <div class="legend">
+            <span><i class="s-focus"></i>Focused</span>
+            <span><i class="s-dist"></i>Distracted</span>
+            <span><i class="s-drowsy"></i>Drowsy</span>
+            <span><i class="s-away"></i>Away</span>
+            <span><i class="s-tab"></i>Tab away</span>
+          </div>
+        </div>
+
+        <div class="live-foot">
+          <span id="liveBreak" class="live-break">Break reminder in 25:00</span>
+          <button id="quickTipBtn" class="link-btn">A tip for right now</button>
+        </div>
+      </aside>
+    </div>
+
+    <div id="pausedBanner" class="paused-banner" hidden>
+      <b>Paused.</b> Camera tracking and the timer are stopped. Take your break, then resume.
+    </div>
+  </section>
+
+  <!-- ══════════════ INSIGHTS ══════════════ -->
+  <section id="view-insights" class="view" aria-labelledby="insightsTitle">
+    <div class="view-head">
+      <div>
+        <p class="eyebrow">Your patterns</p>
+        <h1 id="insightsTitle">Insights</h1>
+      </div>
+      <span id="insightsRange" class="muted-small">Last 7 days</span>
+    </div>
+
+    <div id="insightsEmpty" class="empty" hidden>
+      <div class="empty-mark" aria-hidden="true">◔</div>
+      <h2>No sessions yet</h2>
+      <p>Finish one focus session and this page fills with your real patterns — best time of day, what pulls you away, and what to change.</p>
+      <button class="primary" data-view="session">Start a session</button>
+    </div>
+
+    <div id="insightsBody" hidden>
+      <div class="stat-row">
+        <div class="stat"><span>Average score</span><b id="insAvg">—</b><em id="insAvgNote">across all sessions</em></div>
+        <div class="stat"><span>Focused time</span><b id="insFocus">—</b><em>last 7 days</em></div>
+        <div class="stat"><span>Sessions</span><b id="insSessions">—</b><em id="insSessionNote">this week</em></div>
+        <div class="stat"><span>Best window</span><b id="insBestTime">—</b><em id="insBestNote">needs 3 sessions</em></div>
+      </div>
+
+      <div class="ins-grid">
+        <div class="panel">
+          <div class="panel-head"><h2>Focus by day</h2><span class="muted-small">average score</span></div>
+          <div id="weekChart" class="week-chart" role="img" aria-label="Average focus score by day"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Where the time went</h2><span class="muted-small">all sessions</span></div>
+          <div id="stateBreak" class="state-break"></div>
+        </div>
+      </div>
+
+      <div class="ins-grid">
+        <div class="panel">
+          <div class="panel-head"><h2>What pulls you away</h2><span class="muted-small">most common first</span></div>
+          <div id="issueList" class="issue-list"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Recent sessions</h2><button class="link-btn" data-view="history">View all</button></div>
+          <div id="recentList" class="recent-list"></div>
+        </div>
+      </div>
+
+      <div class="panel wide-panel">
+        <div class="panel-head"><h2>Suggested next step</h2><span class="muted-small">based on your last sessions</span></div>
+        <div id="insightTip" class="insight-tip"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ TIPS ══════════════ -->
+  <section id="view-tips" class="view" aria-labelledby="tipsTitle">
+    <div class="view-head">
+      <div>
+        <p class="eyebrow">160 practical nudges</p>
+        <h1 id="tipsTitle">Tips</h1>
+      </div>
+      <span id="tipCount" class="muted-small">160 tips</span>
+    </div>
+
+    <div class="for-you panel">
+      <div class="panel-head"><h2>For you</h2><span id="forYouNote" class="muted-small">finish a session for personal matches</span></div>
+      <div id="forYouList" class="tip-cards"></div>
+    </div>
+
+    <div class="tip-tools">
+      <label class="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m12.4 12.4 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="tipSearch" type="search" placeholder="Search tips — posture, blink, phone, sleep…" autocomplete="off">
+      </label>
+    </div>
+    <div id="tipFilters" class="filters" role="group" aria-label="Tip categories"></div>
+    <div id="tipList" class="tip-list"></div>
+    <p id="tipEmpty" class="empty-inline" hidden>No tips match that search.</p>
+  </section>
+
+  <!-- ══════════════ HISTORY ══════════════ -->
+  <section id="view-history" class="view" aria-labelledby="historyTitle">
+    <div class="view-head">
+      <div>
+        <p class="eyebrow">Everything stays here</p>
+        <h1 id="historyTitle">History</h1>
+      </div>
+      <div class="head-actions">
+        <button id="exportBtn" class="ghost sm">Export JSON</button>
+        <button id="clearHistoryBtn" class="ghost sm danger-text">Clear all</button>
+      </div>
+    </div>
+    <p class="muted-small history-note">Saved in this browser only. Clearing browser data or using another device starts a separate history.</p>
+    <div id="historyEmpty" class="empty" hidden>
+      <div class="empty-mark" aria-hidden="true">◔</div>
+      <h2>No sessions saved</h2>
+      <p>Your first finished session will appear here with its score, duration and main issue.</p>
+      <button class="primary" data-view="session">Start a session</button>
+    </div>
+    <div id="historyList" class="history-list"></div>
+  </section>
+
+  <!-- ══════════════ SETTINGS ══════════════ -->
+  <section id="view-settings" class="view" aria-labelledby="settingsTitle">
+    <div class="view-head">
+      <div>
+        <p class="eyebrow">Make it fit you</p>
+        <h1 id="settingsTitle">Settings</h1>
+      </div>
+    </div>
+
+    <div class="settings-grid">
+      <div class="panel">
+        <div class="panel-head"><h2>Camera</h2></div>
+        <label class="field">
+          <span>Camera</span>
+          <select id="camSel"><option value="">Default camera</option></select>
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Sensitivity</span>
+            <select id="sensSel">
+              <option value="relaxed">Relaxed — fewer nudges</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="strict">Strict — catches small drift</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Performance</span>
+            <select id="qualSel">
+              <option value="best">Best detection</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="saver">Battery saver</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="mirrorChk" type="checkbox" checked> <span>Mirror the preview</span></label>
+        <label class="check"><input id="overlayChk" type="checkbox" checked> <span>Show face and hand landmarks</span></label>
+        <p class="hint">Turning the overlay off saves a little battery on older devices.</p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Session</h2></div>
+        <label class="field">
+          <span>Break reminder</span>
+          <select id="breakSel">
+            <option value="0">Off</option>
+            <option value="20">Every 20 minutes</option>
+            <option value="25" selected>Every 25 minutes</option>
+            <option value="30">Every 30 minutes</option>
+            <option value="45">Every 45 minutes</option>
+          </select>
+        </label>
+        <label class="check"><input id="soundChk" type="checkbox"> <span>Soft chime at break reminders</span></label>
+        <p class="hint">Sound is off by default. The reminder still appears on screen if sound is off.</p>
+        <div class="setting-note">
+          <b>Demo sessions</b>
+          <p>“Try a demo” runs a short simulated session so you can see the summary and tips without a camera.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Your data</h2></div>
+        <div class="data-row"><span>Sessions saved</span><b id="dataCount">0</b></div>
+        <div class="data-row"><span>Storage used</span><b id="dataSize">0 KB</b></div>
+        <div class="data-row"><span>Uploads</span><b>None</b></div>
+        <div class="btn-col">
+          <button id="resetSettingsBtn" class="ghost">Reset settings</button>
+          <button id="wipeBtn" class="ghost danger-text">Delete all session data</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>How it works</h2></div>
+        <ul class="how-list">
+          <li><b>Face</b><span>Gaze direction, head turn, blinks and drowsiness.</span></li>
+          <li><b>Hands</b><span>Hands visible, touching your face, fidgeting.</span></li>
+          <li><b>Posture</b><span>Shoulder slope, lean and slouch over time.</span></li>
+          <li><b>Context</b><span>Tab switches, pauses and room brightness.</span></li>
+        </ul>
+        <p class="hint">These are honest proxies. FocusTrace cannot read your mind, and it will say “likely” rather than pretend to be certain.</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ══════════════ SUMMARY SHEET ══════════════ -->
+<div id="summary" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sumTitle" hidden>
+  <div class="sheet-panel summary-panel">
+    <div class="sheet-top">
+      <div>
+        <p class="eyebrow">Session complete</p>
+        <h1 id="sumTitle">Here’s what happened.</h1>
+      </div>
+      <button id="sumClose" class="icon-btn" aria-label="Close summary">✕</button>
+    </div>
+
+    <div class="sum-hero">
+      <div class="sum-ring">
+        <svg viewBox="0 0 140 140" aria-hidden="true">
+          <circle cx="70" cy="70" r="60" class="ring-bg"/>
+          <circle id="sumArc" cx="70" cy="70" r="60" class="ring-fg" stroke-dasharray="377" stroke-dashoffset="377"/>
+        </svg>
+        <div class="sum-score"><b id="sumScore">0</b><span>focus score</span></div>
+      </div>
+      <div class="sum-facts">
+        <div><span>Duration</span><b id="sumDuration">0m</b></div>
+        <div><span>Focused</span><b id="sumFocused">0%</b></div>
+        <div><span>Longest streak</span><b id="sumStreak">0m</b></div>
+        <div><span>Break reminders</span><b id="sumBreaks">0</b></div>
+      </div>
+      <p id="sumVerdict" class="sum-verdict"></p>
+    </div>
+
+    <div class="sum-section">
+      <div class="panel-head"><h2>Timeline</h2><span class="muted-small" id="sumTimelineNote"></span></div>
+      <div id="sumTimeline" class="timeline big"></div>
+      <div class="legend">
+        <span><i class="s-focus"></i>Focused</span>
+        <span><i class="s-dist"></i>Distracted</span>
+        <span><i class="s-drowsy"></i>Drowsy</span>
+        <span><i class="s-away"></i>Away</span>
+        <span><i class="s-tab"></i>Tab away</span>
+      </div>
+    </div>
+
+    <div class="sum-section">
+      <div class="panel-head"><h2>Where the time went</h2></div>
+      <div id="sumStates" class="state-break"></div>
+    </div>
+
+    <div class="sum-section" id="sumIssueWrap">
+      <div class="panel-head"><h2>Worth knowing</h2></div>
+      <div id="sumIssues" class="issue-list"></div>
+    </div>
+
+    <div class="sum-section">
+      <div class="panel-head"><h2>Your next steps</h2><span class="muted-small">matched to this session</span></div>
+      <div id="sumTips" class="tip-cards"></div>
+    </div>
+
+    <div class="sheet-actions">
+      <button id="sumAgain" class="primary">Start another session</button>
+      <button id="sumInsights" class="ghost">View insights</button>
+    </div>
   </div>
-  <footer>Built for school tech week · <a href="https://github.com/camando4g-pixel/school-tech-week">source on GitHub</a></footer>
 </div>
+
+<!-- ══════════════ ONBOARDING / PRIVACY ══════════════ -->
+<div id="onboard" class="sheet" role="dialog" aria-modal="true" aria-labelledby="onboardTitle" hidden>
+  <div class="sheet-panel small-panel">
+    <div class="sheet-top">
+      <div>
+        <p class="eyebrow">Before you start</p>
+        <h1 id="onboardTitle">A camera that stays on your device.</h1>
+      </div>
+      <button id="onboardClose" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <p class="lede small">FocusTrace uses your webcam to estimate attention while you study. Everything is processed in this browser tab.</p>
+    <ul class="proof-list stack">
+      <li><b>No video is saved</b><span>Frames are analysed and thrown away immediately.</span></li>
+      <li><b>No account, no upload</b><span>Only scores, counts and event times go into local storage.</span></li>
+      <li><b>You can delete everything</b><span>History → Clear all removes every saved session.</span></li>
+      <li><b>Not a medical tool</b><span>It notices patterns; it does not diagnose anything.</span></li>
+    </ul>
+    <p class="hint">You can also try a demo first — no camera needed.</p>
+    <div class="sheet-actions">
+      <button id="onboardStart" class="primary">I understand — continue</button>
+      <button id="onboardDemo" class="ghost">Try a demo instead</button>
+    </div>
+  </div>
+</div>
+
+<div id="privacy" class="sheet" role="dialog" aria-modal="true" aria-labelledby="privacyTitle" hidden>
+  <div class="sheet-panel small-panel">
+    <div class="sheet-top">
+      <div>
+        <p class="eyebrow">Privacy</p>
+        <h1 id="privacyTitle">What is stored, exactly.</h1>
+      </div>
+      <button id="privacyClose" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <div class="privacy-grid">
+      <div><b>Never</b><span>Video, photos, audio, face images, names, accounts, location or any network request with your data.</span></div>
+      <div><b>Locally</b><span>Session score, duration, time in each state, blink rate, event counts, a 10-second timeline and the tips shown.</span></div>
+      <div><b>Where</b><span>Your browser’s localStorage on this device. Clearing site data removes it.</span></div>
+      <div><b>Why</b><span>So Insights and History can show your patterns over time without a server.</span></div>
+    </div>
+    <p class="hint">The camera stream is stopped the moment you end or pause a session.</p>
+    <div class="sheet-actions"><button id="privacyDone" class="primary">Got it</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<canvas id="brightnessCanvas" width="64" height="48" hidden></canvas>
+
+<script type="module" src="./app.js"></script>
 </body>
 </html>
