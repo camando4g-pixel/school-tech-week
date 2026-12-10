@@ -107,6 +107,7 @@ function flushBucket() {
 
 function account(state, dt) {
   if (!session || !state || dt <= 0) return;
+  if (session.prevState && session.prevState !== state) flushBucket();
   session.currentState = state;
   session.durationMs += dt;
   session.states[state] = (session.states[state] || 0) + dt;
@@ -345,7 +346,7 @@ function updateLive(state) {
   const f = detector.flags;
   const m = session.metrics;
   const mins = Math.max(1 / 60, session.durationMs / 60000);
-  const blink = Math.round(m.blinkCount / mins);
+  const blink = Math.floor(m.blinkCount / mins);
 
   if (state === "away" || !f.faceVisible) tile("#mGaze", "No face", "check the frame", "warn");
   else if (f.gazeOff || f.headOff) tile("#mGaze", "Off screen", "look back", "warn");
@@ -394,11 +395,34 @@ function updateLive(state) {
 function renderLiveTimeline(state) {
   const el = $("#timeline");
   if (!el || !session) return;
-  const entries = session.timeline.slice(-60);
-  if (!entries.length) entries.push({ state });
-  const width = 100 / entries.length;
-  el.innerHTML = entries
-    .map((entry) => `<i class="s-${STATE_CLASS[entry.state] || "focus"}" style="width:${width.toFixed(2)}%"></i>`)
+  const nowT = Math.max(1, session.durationMs);
+  const segs = [];
+  let prev = 0;
+  for (const entry of session.timeline) {
+    const end = Math.min(nowT, Math.max(prev, entry.t || 0));
+    if (end > prev) segs.push({ state: entry.state, ms: end - prev });
+    prev = end;
+  }
+  if (prev < nowT) segs.push({ state, ms: nowT - prev });
+
+  const merged = [];
+  for (const seg of segs) {
+    const last = merged[merged.length - 1];
+    if (last && last.state === seg.state) last.ms += seg.ms;
+    else merged.push({ ...seg });
+  }
+
+  const windowMs = Math.min(600000, merged.reduce((sum, seg) => sum + seg.ms, 0) || 1);
+  const shown = [];
+  let shownMs = 0;
+  for (let i = merged.length - 1; i >= 0 && shownMs < windowMs; i--) {
+    const take = Math.min(merged[i].ms, windowMs - shownMs);
+    shown.unshift({ state: merged[i].state, ms: take });
+    shownMs += take;
+  }
+
+  el.innerHTML = shown
+    .map((seg) => `<i class="s-${STATE_CLASS[seg.state] || "focus"}" style="width:${((seg.ms / (shownMs || 1)) * 100).toFixed(2)}%"></i>`)
     .join("");
 }
 

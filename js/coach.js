@@ -108,7 +108,7 @@ export function buildIssues(session) {
     add("gaze", "Gaze left the screen", `${m.gazeAway} times`, Math.min(10, 5 + (m.gazeAway || 0) / Math.max(1, mins)));
   }
   if (mins >= 1 && (session.blinkRate || 0) > 0 && session.blinkRate < 12) {
-    add("blink", "Blink rate below normal", `${Math.round(session.blinkRate)}/min`, 8);
+    add("blink", "Blink rate below normal", `${Math.floor(session.blinkRate)}/min`, 8);
   }
   if (pctOf(session, "drowsy") >= 6 || (m.yawnCount || 0) >= 2) {
     add("drowsy", "Drowsy signs", `${Math.round(pctOf(session, "drowsy"))}% of time`, 9);

@@ -67,7 +67,7 @@ The detector resolves face visibility, drowsiness, gaze/head direction, multi-fa
 `localStorage` keys:
 
 - `ft.settings.v1` — `cameraId`, `sensitivity` (`relaxed|balanced|strict`), `quality` (`best|balanced|saver`), `breakMin`, `sound`, `mirror`, `overlay`, `goal`.
-- `ft.sessions.v1` — array of up to 100 summaries. Each has `id`, timestamps, `mode`, `goalMin`, `durationMs`, `score`, `states`, `streak`/`longestStreak`, `timeline` (10-second blocks), `metrics` (counts, ms and percentages), `issues`, and `tips` (`{ id, why }` references into `tips.js`).
+- `ft.sessions.v1` — array of up to 100 summaries. Each has `id`, timestamps, `mode`, `goalMin`, `durationMs`, `score`, `states`, `streak`/`longestStreak`, `timeline` (state segments, with 10-second checkpoints), `metrics` (counts, ms and percentages), `issues`, and `tips` (`{ id, why }` references into `tips.js`).
 - `ft.onboarded.v1` — `"1"` after onboarding.
 
 No frames, images, audio or free text are stored. Export produces a JSON file; delete-all clears the sessions key.

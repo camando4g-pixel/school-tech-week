@@ -241,7 +241,7 @@ export function renderSummary(s) {
   $("#sumBreaks").textContent = String(s.metrics?.breaks || 0);
   $("#sumVerdict").textContent = verdictFor(score);
   $("#sumTimeline").innerHTML = timelineHTML(s.timeline, s.durationMs || 1, s.states);
-  $("#sumTimelineNote").textContent = `${fmtDur(s.durationMs || 0)} · 10-second blocks`;
+  $("#sumTimelineNote").textContent = `${fmtDur(s.durationMs || 0)} · state over time`;
   $("#sumStates").innerHTML = statesHTML(s.states, s.durationMs || 1);
 
   const issues = s.issues || [];
