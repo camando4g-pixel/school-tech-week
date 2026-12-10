@@ -33,8 +33,9 @@ export function fmtClock(ms, forceHours = false) {
 }
 
 export function fmtDur(ms) {
-  const mins = Math.round(ms / 60000);
-  if (mins < 1) return "under a minute";
+  const total = Math.max(0, Math.round(ms / 1000));
+  if (total < 60) return `${total}s`;
+  const mins = Math.round(total / 60);
   if (mins < 60) return `${mins}m`;
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }

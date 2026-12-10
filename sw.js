@@ -3,7 +3,7 @@ const ASSETS = "ft-assets-v1";
 const SHELL_FILES = [
   "./", "./index.html", "./style.css", "./app.js", "./tips.js",
   "./js/state.js", "./js/detector.js", "./js/coach.js", "./js/render.js",
-  "./manifest.webmanifest", "./icon.svg"
+  "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {

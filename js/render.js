@@ -106,8 +106,9 @@ export function timelineHTML(timeline, duration, fallbackStates) {
     if (last && last.state === p.state) last.ms += p.ms;
     else merged.push({ ...p });
   }
+  const cls = { focused: "focus", distracted: "dist", drowsy: "drowsy", away: "away", tabaway: "tab" };
   return merged
-    .map((p) => `<i class="s-${p.state === "tabaway" ? "tab" : p.state === "distracted" ? "dist" : p.state}" style="width:${((p.ms / duration) * 100).toFixed(2)}%"></i>`)
+    .map((p) => `<i class="s-${cls[p.state] || "focus"}" style="width:${((p.ms / duration) * 100).toFixed(2)}%"></i>`)
     .join("");
 }
 
@@ -240,7 +241,7 @@ export function renderSummary(s) {
   $("#sumBreaks").textContent = String(s.metrics?.breaks || 0);
   $("#sumVerdict").textContent = verdictFor(score);
   $("#sumTimeline").innerHTML = timelineHTML(s.timeline, s.durationMs || 1, s.states);
-  $("#sumTimelineNote").textContent = `${Math.max(1, Math.round((s.durationMs || 0) / 60000))} min · 10-second blocks`;
+  $("#sumTimelineNote").textContent = `${fmtDur(s.durationMs || 0)} · 10-second blocks`;
   $("#sumStates").innerHTML = statesHTML(s.states, s.durationMs || 1);
 
   const issues = s.issues || [];

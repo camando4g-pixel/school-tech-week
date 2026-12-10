@@ -1,181 +1,129 @@
-# FocusTrace — build plan and current status
+# FocusTrace — engineering notes
 
-Branch: `FOCUSTRACE` (standalone site at repo root, separate from `FOUNDIT`).
-Status: **work in progress — do not deploy this branch yet.** The UI, detector, tip engine and renderer are written. The orchestration file `app.js` is the remaining piece.
+Branch: `FOCUSTRACE` — standalone static site at the repository root.
+Status: **usable and deployable.** `app.js` is implemented, PWA assets exist, and the main flows have been exercised in a real browser.
 
----
-
-## 1. What FocusTrace is
-
-A local-only study coach. The webcam is used to estimate attention from gaze, blinks, hand-to-face touches, fidgeting, posture and tab switches. It stores only numbers, event counts and session summaries in `localStorage`. No video, audio, account or upload.
-
-Sessions are open-ended by default with optional 15/25/45/60-minute goals. A demo mode runs a scripted session with no camera so the summary and tips can be tested.
+See [README.md](./README.md) for setup, deployment and privacy. This file records how the app is put together and what to do next.
 
 ---
 
-## 2. Built already
+## 1. Architecture
 
-| File | State | What it does |
-|---|---|---|
-| `index.html` | Done | Five screens (Session, Insights, Tips, History, Settings), onboarding and privacy sheets, live stage, summary sheet. |
-| `style.css` | Done | Charcoal / cream / lime design, responsive phone → laptop, score ring, metric tiles, timeline, tip cards, history, settings. |
-| `tips.js` | Done | 160 distinct tips in 10 categories, each with matching tags. |
-| `js/state.js` | Done | Helpers, formatting, storage keys, settings, weights, sensitivity thresholds, score colours. |
-| `js/detector.js` | Done | Vendored MediaPipe loader, camera, face + hands + pose analysis, blink/gaze/drowsy/fidget/slouch/light signals, canvas overlay. |
-| `js/coach.js` | Done | Session → signals → issues → ranked, category-diverse recommendations; aggregate issues; best time window. |
-| `js/render.js` | Done | Renders tips, For You, filters, insights, week chart, issue list, history and the summary sheet. |
-| `models/` | Done | Face (3.8 MB), hands (7.8 MB), pose lite (5.8 MB), all vendored. |
-| `vendor/` | Done | MediaPipe `vision_bundle.mjs` + SIMD and no-SIMD WASM, all vendored. |
+```
+index.html ── style.css
+     │
+     └── app.js  (orchestration)
+           ├── js/state.js    helpers, settings, storage, weights, thresholds
+           ├── js/detector.js MediaPipe camera + analysis + canvas overlay
+           ├── js/coach.js    signals → issues → recommendations
+           ├── js/render.js   tips / insights / history / summary DOM
+           └── tips.js        160 tagged tips
+```
 
-### Vendored paths
+Everything is local. There is no build step, bundler, framework or runtime CDN. Models and WASM are vendored under `models/` and `vendor/`.
 
-- `vendor/vision_bundle.mjs`
-- `vendor/wasm/vision_wasm_internal.{js,wasm}`
+### Vendored MediaPipe
+
+- `vendor/vision_bundle.mjs` (MediaPipe Tasks Vision 0.10.12)
+- `vendor/wasm/vision_wasm_internal.{js,wasm}` (SIMD)
 - `vendor/wasm/vision_wasm_nosimd_internal.{js,wasm}`
-- `models/face_landmarker.task`
-- `models/hand_landmarker.task`
-- `models/pose_landmarker_lite.task`
+- `models/face_landmarker.task` (~3.8 MB)
+- `models/hand_landmarker.task` (~7.8 MB)
+- `models/pose_landmarker_lite.task` (~5.8 MB)
 
-No CDN is required at runtime. First load is about 13 MB (runtime WASM + face model). Hands and posture load in the background after the session starts.
-
----
-
-## 3. Remaining: `app.js`
-
-`index.html` loads `<script type="module" src="./app.js"></script>`. Create `app.js` at the repo root. It should import the finished modules:
-
-```js
-import { $, $$, clamp, fmtClock, fmtDur, lsGet, loadSettings, saveSettings, loadSessions, saveSessions, K, LS, STATE_META, scoreColor, whenLabel } from "./js/state.js";
-import { createDetector } from "./js/detector.js";
-import { recommend, tipsFromSession, generalTips } from "./js/coach.js";
-import { renderForYou, renderFilterChips, renderTipLibrary, renderInsights, renderHistory, renderSummary } from "./js/render.js";
-```
-
-### 3.1 Settings and session store
-
-- `let settings = loadSettings();`
-- `let sessions = loadSessions();`
-- Apply settings to `#camSel`, `#sensSel`, `#qualSel`, `#breakSel`, `#soundChk`, `#mirrorChk`, `#overlayChk`, `#goalSel`.
-- Every change writes back with `saveSettings(settings)`.
-- Mirror toggles `.no-mirror` on `#cam` and `#overlay`.
-
-### 3.2 Detector
-
-```js
-const detector = createDetector({
-  video: $("#cam"),
-  canvas: $("#overlay"),
-  getSettings: () => settings,
-  onStatus: (text) => { $("#modelState").textContent = text; }
-});
-```
-
-- `await detector.loadFace()` before the first camera session.
-- `await detector.openCamera(settings.cameraId)` then `detector.loadAux()` (fire and forget).
-- `detector.reset()` at session start.
-- Each frame: `const state = detector.analyse(now, dt)`.
-- Live metrics/flags come from `detector.metrics` and `detector.flags`.
-
-### 3.3 Session object
-
-```js
-{
-  id, startedAt, endedAt, mode: "camera" | "demo",
-  durationMs, scoreNum, scoreDen, score, liveScore,
-  states: { focused:0, distracted:0, drowsy:0, away:0, tabaway:0 },
-  streakMs, longestStreak,
-  timeline: [], bucket: {}, bucketTotal: 0,
-  metrics: { ...detector.metrics, tabAwayMs:0, tabSwitches:0, awayCount:0, pauses:0, breaks:0 },
-  goalMin, prevState, lastBreakAt, lastMilestone, pausedAt
-}
-```
-
-### 3.4 Frame loop and accounting
-
-- `requestAnimationFrame` loop, target interval 80/120/200 ms by quality.
-- Skip when `document.hidden`, `paused`, or video not ready.
-- `dt = min(400, now - lastTickAt)`.
-- `account(state, dt)`:
-  - add `dt` to `durationMs`, `states[state]` and the 10-second bucket;
-  - cumulative score: `scoreNum += weight * dt`, `scoreDen += dt`, weights from `WEIGHTS`;
-  - rolling 60-second window for the live score;
-  - focused streak / longest streak;
-  - `awayCount++` on the transition into away;
-  - slouch penalty of 10 points while focused and slouching;
-  - break reminder every `settings.breakMin` minutes (toast + optional chime), increment `metrics.breaks`;
-  - flush the bucket every 10 s into `timeline` as `{ t, state }`.
-- Visibility handler: on hidden, record the time; on visible, add the gap to `durationMs`, `states.tabaway`, `metrics.tabAwayMs` and increment `tabSwitches`.
-
-### 3.5 Camera lifecycle
-
-- `startCamera()`: getUserMedia → `beginSession("camera")` → show live panel → `loadFace()` → start loop. Use a token so pressing End while models load cannot start the loop later.
-- `pauseSession()`: cancel loop, stop camera tracks, set pill to Paused, show `#pausedBanner`, `#pauseBtn` becomes Resume, increment `metrics.pauses`.
-- `resumeSession()`: reopen camera, reset `lastTickAt`, restart loop.
-- `finishSession()`: stop loop and camera, flush bucket, compute duration/score/percentages (`gazeAwayPerHour`, `blinkRate`, `slouchPct`, `fidgetPct`, `multiFacePct`, `lowLightPct`, `tabAwayPct`), then call `buildIssues` and `recommend` from `coach.js` (exported) or use `recommend(s, 6)` directly, save `{ id, why }` tip references, unshift into `sessions`, cap at 100, save, `renderSummary(s)`, open `#summary`, reset to idle.
-- Reject sessions under 2 seconds with a toast.
-
-### 3.6 Demo mode
-
-- `startDemo()`: no camera. Create a demo session, show the live panel, insert a `.demo-screen` placeholder into `#stage`, and run a scripted phase list:
-  `focused 7s → distracted 3s → focused 8s → drowsy 2.5s → focused 7s → tabaway 2s → focused 6s → away 2s`.
-- Increment blink/gaze/hand/yawn counts as the script runs.
-- On finish, scale metrics to plausible values so the summary and tips are useful even after a short demo.
-- Auto-finish at 60 seconds.
-
-### 3.7 UI wiring
-
-- Nav: `[data-view]` switches `.view.active`, updates `#nav` active state, calls `renderInsights(sessions)` / `renderHistory(sessions)` / `renderTipLibrary` as needed.
-- `#startBtn` and `#demoBtn` → onboarding if `!localStorage.getItem(K.onboarded)`, else start.
-- `#onboardStart`, `#onboardDemo`, `#onboardClose`, `#privacyBtn`, `#privacyDone`.
-- `#pauseBtn`, `#stopBtn`, `#quickTipBtn`.
-- `#sumAgain` (restart same mode), `#sumInsights`, `#sumClose`.
-- Tips: `#tipSearch` input, `#tipFilters` delegated `[data-cat]`, re-render library; call `renderForYou(sessions)`.
-- History: `#exportBtn` downloads JSON; `#clearHistoryBtn` confirms and wipes; delegated `[data-del]` deletes one session.
-- Settings: `#camSel` (enumerate devices after permission), `#sensSel`, `#qualSel`, `#breakSel`, `#soundChk`, `#mirrorChk`, `#overlayChk`, `#resetSettingsBtn`, `#wipeBtn`.
-- `#dataCount` and `#dataSize` from `sessions.length` and JSON byte length.
-- Escape closes the top open `.sheet`; backdrop click closes.
-- `window.__ft` test hook: `{ startDemo, stop: finishSession, sessions: () => sessions, showView, tipsCount: 160 }`.
-
-### 3.8 Live UI values
-
-- `#timer` = `fmtClock(durationMs)`.
-- `#scoreVal` = rounded live score; `#scoreArc` stroke-dashoffset = `326.7 * (1 - score/100)`; colour by score.
-- `#liveState` = `STATE_META[state].label` + class.
-- Metric tiles: `#mGaze`, `#mEyes`, `#mHands`, `#mPosture`, `#mTab`, `#mLight` (update `b`, `em`, class).
-- `#coachLine` changes with state; throttle to about 3 s.
-- `#timeline` = last 10 minutes using `timelineHTML`-style segments.
-- `#goalFill` = goal progress; `#liveBreak` = next break countdown.
+First camera start loads the runtime WASM and face model (about 13 MB). Hands and pose load in the background after the live panel appears.
 
 ---
 
-## 4. Still to add after `app.js`
+## 2. Session lifecycle
 
-- `manifest.webmanifest` (name FocusTrace, standalone, theme `#0d0f12`, icons).
-- `icon.svg` + `icon-192.png` + `icon-512.png`.
-- `sw.js`: shell cache (`index.html`, `style.css`, `app.js`, `tips.js`, `js/*.js`, manifest, icons) and immutable cache for `vendor/` and `models/`; versioned `ft-shell-v1`, `ft-assets-v1`.
-- `netlify.toml`: publish root, no build, `application/wasm` for `.wasm`, long cache for `/models/*` and `/vendor/*`, no-cache for HTML/SW.
-- `README.md`: how to run, privacy, staff-free, local-only, deployment.
-- Update `index.html` if icon files are added.
+1. **Start** — `requestStart("camera")`. If onboarding has not been acknowledged, the sheet opens first; then the camera is opened and the face model loaded. A start token cancels a session that is ended while models are still loading.
+2. **Live loop** — `requestAnimationFrame` at a target interval of 80 ms (best), 130 ms (balanced) or 220 ms (saver). The interval adapts upward if a frame takes too long. Each tick calls `detector.analyse(now, dt)`, copies detector metrics, then accounts the returned state.
+3. **Accounting** — adds `dt` to duration and the state total, updates the cumulative score, the 60-second rolling live score, focused streak, 10-second timeline bucket, break reminders, goal toast and slouch penalty. A tab-hidden gap is added to `durationMs`, `states.tabaway`, `metrics.tabAwayMs` and the score denominator with weight 0.
+4. **Pause** — cancels the loop, stops the camera (demo: just freezes), shows the paused banner. Resume restarts the loop; camera sessions reopen the device.
+5. **Finish** — stops loop and camera, flushes the timeline bucket, computes rate/percentage metrics, builds issues and six ranked tips, saves the summary, renders the summary sheet, refreshes insights/history/For You and returns to idle. Sessions under 2 seconds are discarded with a toast.
+6. **Demo** — same lifecycle without a camera. A scripted phase list drives states and metric events; the stage shows a simulated panel instead of video.
+
+### Scoring
+
+| State | Weight |
+|---|---|
+| focused | 100 |
+| distracted | 45 |
+| drowsy | 25 |
+| away | 0 |
+| tabaway | 0 |
+
+Slouch subtracts 10 while focused. Saved score = `scoreNum / scoreDen`; the live score uses the last 60 seconds.
+
+### State precedence
+
+The detector resolves face visibility, drowsiness, gaze/head direction, multi-face, then hands, then posture into one of the five states. Hands, posture and light are supporting signals rather than separate states.
 
 ---
 
-## 5. Test checklist
+## 3. Storage schema
 
-1. `python -m http.server 8080` → open `http://localhost:8080/`.
-2. No console errors on load; onboarding appears once.
-3. Demo: live panel shows a timer and changing states, End → summary has score, timeline, states and 6 tips.
-4. Tips tab: 160 tips, search and category filters, 6 For You cards.
-5. Insights and History update after a saved session; delete and export work.
-6. Settings persist across reload; mirror and overlay toggle correctly.
-7. Camera session on a real device over HTTPS: permission prompt, face/hand/pose overlay, pause stops the camera, resume reopens it.
-8. Phone width 360 px and tablet 768 px: no horizontal overflow; nav scrolls.
-9. After the session ends, browser camera indicator goes off.
+`localStorage` keys:
+
+- `ft.settings.v1` — `cameraId`, `sensitivity` (`relaxed|balanced|strict`), `quality` (`best|balanced|saver`), `breakMin`, `sound`, `mirror`, `overlay`, `goal`.
+- `ft.sessions.v1` — array of up to 100 summaries. Each has `id`, timestamps, `mode`, `goalMin`, `durationMs`, `score`, `states`, `streak`/`longestStreak`, `timeline` (10-second blocks), `metrics` (counts, ms and percentages), `issues`, and `tips` (`{ id, why }` references into `tips.js`).
+- `ft.onboarded.v1` — `"1"` after onboarding.
+
+No frames, images, audio or free text are stored. Export produces a JSON file; delete-all clears the sessions key.
 
 ---
 
-## 6. Design rules
+## 4. Personalisation
 
-- Three main colours only: charcoal `#0d0f12`, cream `#f2f3ee`, lime `#d4ff3f`.
-- State colours (amber/purple/blue/red) only in small chips, bars and warnings.
-- No gradients as decoration, no emoji icons, no stock-photo look.
-- Honest labels: “likely”, “proxy”, never pretend to read thoughts.
+`js/coach.js` derives signals from state percentages and metric counts:
+
+- gaze left screen, low blink rate, drowsy signs / yawns
+- hand-to-face touches, fidgeting, slouching
+- tab away, multiple faces, dim room, no break, short/long session, frequent pauses
+
+`buildIssues` ranks up to four issues. `recommend` scores tips by matching tags, category fit and the current issue set, then limits diversity to at most two tips per category. `generalTips` supplies six sensible defaults before the first session.
+
+To add a tip: append an object to `TIPS` in `tips.js` with `id`, `cat` (one of `CATEGORIES`), `title`, `body` and `tags`. Use tags already used by the signals above so the tip can be selected.
+
+---
+
+## 5. Deploy
+
+`netlify.toml` publishes the root with no build command and sets:
+
+- `X-Content-Type-Options`, `Referrer-Policy`, camera-only `Permissions-Policy`
+- `application/wasm` for `.wasm`
+- `text/javascript` for `.mjs`
+- immutable caching for `/models/*` and `/vendor/*`
+- no-cache for HTML and `sw.js`
+
+The service worker only registers on HTTPS. If you change shell files later, bump `ft-shell-v1` / `ft-assets-v1` in `sw.js` so returning visitors get the new version.
+
+---
+
+## 6. Verified
+
+Browser-driven checks (Chrome, local server):
+
+- boot, onboarding once, 160 tips, 6 For You cards
+- demo start → timer/score/signal tiles/coach line/timeline update → pause freezes timer → resume continues
+- end → summary with score, practical duration, focused %, timeline, state breakdown, issues, 6 tips → saved
+- views: tips, insights, history, settings; search (20 posture matches); category filter (15 eye tips)
+- reload → session persists, history and insights update; onboarding no longer reopens
+- widths 320/360/390/768/1024/1440 with no horizontal overflow
+- fake-camera run: WASM + face/hands models load, video 1280×720, overlay matches, no face → Away, summary saves
+- no uncaught exceptions or app console errors
+
+---
+
+## 7. Known limits and good next steps
+
+- **Real-device check still recommended.** Verify the target laptop webcam, permission denial, camera-busy, and one modern phone over HTTPS. Safari/WebKit performance is the main unknown.
+- **First load size.** ~13 MB before the first session. Acceptable on broadband and cached afterwards, but a "preload models" control or a smaller face-only first run would help slow connections.
+- **Gaze is a proxy.** It uses head pose plus eye blendshapes, not iris tracking. Keep the honest wording in the UI.
+- **No import.** Export exists; importing a JSON backup would be a small addition.
+- **Tab-away only covers a hidden tab**, not a blurred window or another app in front of the user.
+- **Single user.** Multi-face is flagged as a signal but people are not tracked individually.
+- **PWA cache versions are manual** (see §5).
+- Ideas: per-tip "done" state, weekly goal, calibration step, session notes, richer weekly chart, keyboard shortcuts, and a reduced-motion summary animation.
